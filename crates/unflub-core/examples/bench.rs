@@ -175,11 +175,18 @@ fn main() {
     let hard = stats(hard);
     human.push(line("hard", &hard));
 
-    let peak_rss = peak_rss_bytes();
-    human.push(match peak_rss {
-        Some(b) => format!("peak RSS: {:.1} MB", b as f64 / 1_048_576.0),
-        None => "peak RSS: not available on this OS".into(),
-    });
+    // The engine has now typed 100,000 keys and the hard words: this is what a used engine
+    // holds, not just the index (docs/performance.md).
+    let memory = memory();
+    let mb = |b: Option<u64>| match b {
+        Some(b) => format!("{:.1} MB", b as f64 / 1_048_576.0),
+        None => "not available on this OS".into(),
+    };
+    human.push(format!(
+        "peak RSS: {}, private after use: {}",
+        mb(memory.peak_rss),
+        mb(memory.private)
+    ));
 
     let metrics: Vec<(&'static str, Option<f64>)> = vec![
         ("startup_ms", Some(startup.as_secs_f64() * 1e3)),
@@ -191,7 +198,8 @@ fn main() {
         ("hard_max2_us", Some(us(hard.max2))),
         ("hard_max_us", Some(us(hard.max))),
         ("heap_bytes", Some(dict.heap_bytes() as f64)),
-        ("peak_rss_bytes", peak_rss.map(|b| b as f64)),
+        ("peak_rss_bytes", memory.peak_rss.map(|b| b as f64)),
+        ("used_private_bytes", memory.private.map(|b| b as f64)),
     ];
 
     let checks = match &limits {
@@ -293,32 +301,49 @@ fn to_json(
 #[path = "shared/limits.rs"]
 mod limits;
 
-/// Peak resident set size of this process, where the OS reports it cheaply.
-#[cfg(target_os = "linux")]
-fn peak_rss_bytes() -> Option<u64> {
-    let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    let kb = status
-        .lines()
-        .find_map(|l| l.strip_prefix("VmHWM:"))?
-        .trim()
-        .trim_end_matches("kB")
-        .trim()
-        .parse::<u64>()
-        .ok()?;
-    Some(kb * 1024)
+/// This process's memory, where the OS reports it cheaply.
+struct Memory {
+    /// The most it ever had resident.
+    peak_rss: Option<u64>,
+    /// Memory only this process uses, now: what Task Manager and `perf/idle.ps1` call private
+    /// bytes on Windows (commit), anonymous resident memory on Linux.
+    private: Option<u64>,
 }
 
-/// Peak working set of this process.
+#[cfg(target_os = "linux")]
+fn memory() -> Memory {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let kb = |field: &str| {
+        status
+            .lines()
+            .find_map(|l| l.strip_prefix(field))?
+            .trim()
+            .trim_end_matches("kB")
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .map(|kb| kb * 1024)
+    };
+    Memory {
+        peak_rss: kb("VmHWM:"),
+        private: kb("RssAnon:"),
+    }
+}
+
 #[cfg(windows)]
-fn peak_rss_bytes() -> Option<u64> {
-    /// PROCESS_MEMORY_COUNTERS: two u32s, then eight SIZE_Ts, the first being the peak.
+fn memory() -> Memory {
+    /// PROCESS_MEMORY_COUNTERS_EX.
     #[repr(C)]
     #[derive(Default)]
     struct ProcessMemoryCounters {
         cb: u32,
         _page_fault_count: u32,
         peak_working_set_size: usize,
-        _rest: [usize; 7],
+        _working_set_size: usize,
+        _quota: [usize; 4],
+        _pagefile_usage: usize,
+        _peak_pagefile_usage: usize,
+        private_usage: usize,
     }
     #[link(name = "kernel32")]
     extern "system" {
@@ -334,14 +359,17 @@ fn peak_rss_bytes() -> Option<u64> {
         ..Default::default()
     };
     // SAFETY: the pseudo-handle needs no closing; `c` is a correctly sized
-    // PROCESS_MEMORY_COUNTERS that lives for the call.
-    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
-    (ok != 0).then_some(c.peak_working_set_size as u64)
+    // PROCESS_MEMORY_COUNTERS_EX that lives for the call.
+    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) } != 0;
+    Memory {
+        peak_rss: ok.then_some(c.peak_working_set_size as u64),
+        private: ok.then_some(c.private_usage as u64),
+    }
 }
 
-/// Peak resident set size of this process (`ru_maxrss`, in bytes on macOS).
+/// Peak resident set size (`ru_maxrss`, in bytes on macOS). Private memory isn't cheap to get.
 #[cfg(target_os = "macos")]
-fn peak_rss_bytes() -> Option<u64> {
+fn memory() -> Memory {
     // struct rusage on 64-bit macOS: two 16-byte timevals, then 14 longs; ru_maxrss is first.
     extern "C" {
         fn getrusage(who: i32, usage: *mut i64) -> i32;
@@ -349,12 +377,18 @@ fn peak_rss_bytes() -> Option<u64> {
     let mut usage = [0i64; 18];
     // SAFETY: RUSAGE_SELF (0) and a buffer the size of struct rusage.
     let ok = unsafe { getrusage(0, usage.as_mut_ptr()) };
-    (ok == 0).then_some(usage[4] as u64)
+    Memory {
+        peak_rss: (ok == 0).then_some(usage[4] as u64),
+        private: None,
+    }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-fn peak_rss_bytes() -> Option<u64> {
-    None
+fn memory() -> Memory {
+    Memory {
+        peak_rss: None,
+        private: None,
+    }
 }
 
 const HARD: &[&str] = &[

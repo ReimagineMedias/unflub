@@ -21,6 +21,8 @@ hard_max2_us = 10_000         # second-slowest hard word; the max measured 145-4
                               # 2509 us once on a GitHub runner (one preempted sample). p99 is the budget.
 heap_bytes = 25_165_824       # 24 MiB; measured 15_581_387 (14.9 MiB), deterministic
 peak_rss_bytes = 83_886_080   # 80 MiB; measured 43.6-45.7 MiB (index build peak)
+used_private_bytes = 25_165_824 # 24 MiB; measured 15.8-15.9 MiB on Windows (2026-11-26): the
+                              # engine after the bench's typing, not just its index. No value on macOS
 
 # cargo run --release -p unflub-core --example quality -- --check perf/limits.toml
 # Deterministic (no timing, no OS checker), so the headroom is small. typo_exact_pct is a minimum
@@ -91,6 +93,7 @@ boundary_p99_us = 1_000       # measured 88-101 us
 char_p99_us = 20              # measured 0.1 us
 heap_bytes = 25_165_824       # 24 MiB; measured 14.9 MiB
 peak_rss_bytes = 83_886_080   # 80 MiB; measured 43.6 MiB
+used_private_bytes = 25_165_824 # 24 MiB; measured 15.9 MiB
 # No boundary_max_us or hard_max_us here: a single sample can land in one of the cap's ~430 ms
 # pauses (CI measured 459 ms on 2026-11-17), so maxima under the cap measure the cap, not unflub.
 # while busy, the hard cap lets the job run ~150 ms and then pauses

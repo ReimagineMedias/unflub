@@ -19,6 +19,7 @@ unknown words we know of.
 | `hard_max2_us` | The second-slowest decision on the hardest words: long, unknown, many near misses (`hard_max_us` is reported, not gated). |
 | `heap_bytes` | Memory the dictionary index holds. |
 | `peak_rss_bytes` | The most memory the bench process ever had resident (where the OS reports it). |
+| `used_private_bytes` | Memory only the bench process holds once the engine has typed all of the above: a used engine, not just its index. Private bytes on Windows (what Task Manager and `idle.ps1` report), anonymous resident memory on Linux, not reported on macOS. |
 
 **Autocorrect quality** (`crates/unflub-core/examples/quality.rs`, every OS). Not speed but
 how often the engine is wrong: about 100,000 words of clean text (*Pride and Prejudice*, the
@@ -95,6 +96,7 @@ several runs each, while someone was typing (each key went through the dry-run h
 | Letter key p99 | 0.1 µs | 0.1 µs | 20 µs |
 | Index memory | 14.9 MB | 14.9 MB | 24 MB |
 | Bench peak resident | 44 MB | 44 MB (34 MB committed) | 80 MB |
+| Used engine, private (`used_private_bytes`, 2026-11-26) | 15.8–15.9 MB | 15.9 MB | 24 MB |
 | Idle (`unflub-cli`): ready | 0.2–1.0 s | 0.2–1.4 s | 3 / 10 s |
 | Idle (`unflub-cli`): private memory | 18.8 MB | 18.9 MB | 40 MB |
 | Idle (`unflub-cli`): working set | 38–40 MB | 38–40 MB | 64 MB |
@@ -148,6 +150,24 @@ started while loading DLLs, which retire when idle. Ours are the main thread, `u
 (COM, UI Automation, the spell checker). The pill adds `unflub-overlay` and `unflub-caret` when it is
 on.
 
+## In everyday use
+
+The idle check above measures an engine that has never been used: it has drawn no pill, asked
+UI Automation nothing and spell-checked no word, so the Windows components behind those are not
+loaded yet. A copy in daily use holds about twice as much.
+
+| What | Engine | App | Both |
+|---|---:|---:|---:|
+| Installed 0.1.0 after 47 h of daily use, sampled every 15 s for 5 min (2026-11-26) | 35.7–35.8 MB | 9.3 MB | 45.0–45.1 MB |
+| Installed 0.1.0 after 3 days, sampled for 28 min ([#140](https://github.com/ReimagineMedias/unflub/issues/140), 2026-11-25) | 43.5 MB | 6.3 MB | 49.8 MB |
+| Fresh pair under `idle.ps1` (never used) | 19.5–19.8 MB | 4.3–4.4 MB | 23.8–24.0 MB |
+
+Private memory, flat over each sampling window. Of the engine's share, the core engine in use
+(dictionary index, buffers, allocator) is the bench's `used_private_bytes` above, about 16 MB.
+The rest is Windows components loaded on first use: the spell checker, UI Automation, and
+Direct2D and DirectWrite for the pill (a process that only draws the pill holds 10 to 12 MB, #140).
+The site quotes the everyday figure.
+
 ## Running it yourself
 
 Build from PowerShell (in Git Bash, `/usr/bin/link` hides the MSVC linker):
@@ -183,6 +203,9 @@ headroom for slow, shared CI machines. A key that names no metric is an error, s
 switch a check off.
 
 ## Not measured yet
+
+- A used pair under a gate: `idle.ps1` measures a fresh engine. Gating the everyday figure needs
+  the engine to draw a pill and query UI Automation once before sampling, without a live hook.
 
 - The pill in the CLI: its idle check runs with `--pill off`. The pair runs with the default
   pill, whose overlay thread waits idle; Direct2D is loaded only briefly after each fix.
