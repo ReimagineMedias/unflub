@@ -19,7 +19,10 @@ Repo is private until v0.1, then flipped public.
   (RMGN paper, quiet ink, System accent) are settings, not replacements. Fonts Manrope + IBM Plex Mono.
 - Pill default: brief underline on the fixed word plus a small capsule (~1 s). Capsule, underline-only and off are all settings.
 - Core engine (`crates/unflub-core`): SymSpell (MIT) frequency lists in `data/`, embedded with `include_str!`. Index build
-  ~100 ms release, ~15 MB heap. Boundary decision p99 ~90 us, hard unknown words ~150 us max. Ranking weights live in
+  ~100 ms release, ~9.5 MB heap (bit-packed delete index). Boundary decision p99 ~65 us hot and ~130 us with cold CPU
+  caches (bench `cold_p99_us`); the installed app's own `decide_us` per fix is p50 0.4-0.6 ms, p99 up to 3.5 ms
+  (docs/performance.md "In everyday use"). A speed-only change to the ranking path must leave the quality `--dump`
+  output byte-identical. Ranking weights live in
   `src/rank.rs` (`TUNING`) and `src/distance.rs`; after changing them run
   `cargo test --release -p unflub-core --test corpus -- --nocapture` (owner corpus 23/25, common typos 108/111 since
   2026-11-25), `cargo run --release -p unflub-core --example bench` and the quality gate

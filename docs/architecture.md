@@ -344,7 +344,7 @@ count as known words and are never corrected, even in modes where the OS checker
 ## Processes and threads
 
 - **Engine** (`unflub-engine.exe`: hook, engine, pill): runs while autocorrect is on. The
-  bundled dictionary index alone takes about 15 MB. Idle numbers are in
+  bundled dictionary index alone takes about 10 MB. Idle and everyday numbers are in
   [performance.md](performance.md).
 - **Pill**: drawn natively in a click-through, no-activate window on the engine's
   `unflub-overlay` thread, shown briefly after a fix. No web view.

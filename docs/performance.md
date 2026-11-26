@@ -102,9 +102,9 @@ several runs each, while someone was typing (each key went through the dry-run h
 | Word decision after a pause, max (2026-11-26) | 127–192 µs (was 301–388) | 1.1 ms (cap pause) | none |
 | Word decision after a working-set trim, max (2026-11-26) | 353–485 µs (was 461–582) | 406 µs | none |
 | Letter key p99 | 0.1 µs | 0.1 µs | 20 µs |
-| Index memory | 14.9 MB | 14.9 MB | 24 MB |
-| Bench peak resident | 44 MB | 44 MB (34 MB committed) | 80 MB |
-| Used engine, private (`used_private_bytes`, 2026-11-26) | 15.8–15.9 MB | 15.9 MB | 24 MB |
+| Index memory (2026-11-26) | 9.5 MB (was 15.0) | 9.5 MB | 12 MB |
+| Bench peak resident (2026-11-26) | 38 MB (was 44) | 38 MB | 80 MB |
+| Used engine, private (`used_private_bytes`, 2026-11-26) | 10.3–11.0 MB (was 15.8–15.9) | 10.3 MB | 16 MB |
 | Idle (`unflub-cli`): ready | 0.2–1.0 s | 0.2–1.4 s | 3 / 10 s |
 | Idle (`unflub-cli`): private memory | 18.8 MB | 18.9 MB | 40 MB |
 | Idle (`unflub-cli`): working set | 38–40 MB | 38–40 MB | 64 MB |
@@ -171,7 +171,12 @@ loaded yet. A copy in daily use holds about twice as much.
 | Fresh pair under `idle.ps1` (never used) | 19.5–19.8 MB | 4.3–4.4 MB | 23.8–24.0 MB |
 
 Private memory, flat over each sampling window. Of the engine's share, the core engine in use
-(dictionary index, buffers, allocator) is the bench's `used_private_bytes` above, about 16 MB.
+(dictionary index, buffers, allocator) was the bench's `used_private_bytes` above, about 16 MB
+for 0.1.0. Packing the dictionary index (2026-11-26) cut it to about 10.5 MB: the delete index
+stores each word id in 17 bits and each bucket start in 21 instead of 32, and the word lookup
+table is 40 to 80 % full instead of 20 to 40 %. A copy in daily use should hold about 5 MB less
+than the rows above; the site keeps the measured 0.1.0 figure until a release with this is
+measured.
 The rest is Windows components loaded on first use: the spell checker, UI Automation, and
 Direct2D and DirectWrite for the pill (a process that only draws the pill holds 10 to 12 MB, #140).
 The site quotes the everyday figure.

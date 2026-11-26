@@ -32,8 +32,9 @@ pub struct Dictionary {
     table: Vec<u32>,
     /// Delete index in CSR form: `del_ids[del_start[b]..del_start[b + 1]]` are the ids of words
     /// with a delete hashing to bucket `b`. Collisions only add candidates, never lose them.
-    del_start: Vec<u32>,
-    del_ids: Vec<u32>,
+    /// Bit-packed: an id needs 17 bits and a start 21, not 32. This is most of the index.
+    del_start: Packed,
+    del_ids: Packed,
     /// Bigrams in CSR form: the words that follow word `a` are
     /// `bigram_next[bigram_start[a]..bigram_start[a + 1]]` (sorted), with P(next | a) in
     /// `bigram_p`. Ranking reads one short run per previous word instead of searching them all.
@@ -48,6 +49,55 @@ pub struct Dictionary {
     curated: Vec<u64>,
     /// Shorthand, brands, acronyms and names that are never corrected and never suggested.
     protected: HashSet<Box<str>>,
+}
+
+/// Unsigned integers packed end to end, each in as many bits as the largest needs (at most 25,
+/// so one 4-byte load reads any of them).
+struct Packed {
+    bits: u32,
+    bytes: Vec<u8>,
+}
+
+impl Packed {
+    /// `len` zeros, room for values up to `max`.
+    fn zeros(len: usize, max: u32) -> Self {
+        let bits = (u32::BITS - max.leading_zeros()).max(1);
+        assert!(bits <= 25, "{max} is too large to pack");
+        // Three spare bytes, so reading the last value never runs past the end.
+        let bytes = vec![0u8; (len * bits as usize).div_ceil(8) + 3];
+        Self { bits, bytes }
+    }
+
+    fn new(values: &[u32]) -> Self {
+        let mut packed = Self::zeros(values.len(), values.iter().copied().max().unwrap_or(0));
+        for (i, &v) in values.iter().enumerate() {
+            packed.set_zero(i, v);
+        }
+        packed
+    }
+
+    /// Writes `v` (at most the `max` given) at index `i`, which must still be zero.
+    fn set_zero(&mut self, i: usize, v: u32) {
+        debug_assert!(v < 1 << self.bits);
+        let bit = i * self.bits as usize;
+        let word = (v << (bit % 8)).to_le_bytes();
+        for (b, w) in self.bytes[bit / 8..bit / 8 + 4].iter_mut().zip(word) {
+            *b |= w;
+        }
+    }
+
+    #[inline]
+    fn get(&self, i: usize) -> u32 {
+        let bit = i * self.bits as usize;
+        let at = bit / 8;
+        let word = u32::from_le_bytes([
+            self.bytes[at],
+            self.bytes[at + 1],
+            self.bytes[at + 2],
+            self.bytes[at + 3],
+        ]);
+        (word >> (bit % 8)) & ((1 << self.bits) - 1)
+    }
 }
 
 /// `start << LEN_BITS | len` into [`Dictionary::text`], and the word's log frequency.
@@ -307,7 +357,8 @@ impl Dictionary {
             text.push_str(w);
         }
 
-        let mut table = vec![0u32; (counts.len() * 2).next_power_of_two()];
+        // Between 40 % and 80 % full: lookups are rare (a few per word), memory is not.
+        let mut table = vec![0u32; (counts.len() * 5 / 4).next_power_of_two()];
         let mask = table.len() - 1;
         for (id, &(w, _)) in counts.iter().enumerate() {
             let mut slot = hash(w.bytes()) as usize & mask;
@@ -365,7 +416,7 @@ impl Dictionary {
         }
     }
 
-    fn build_deletes(counts: &[(&str, f64)]) -> (Vec<u32>, Vec<u32>) {
+    fn build_deletes(counts: &[(&str, f64)]) -> (Packed, Packed) {
         let buckets = 1usize << BUCKET_BITS;
         let mask = buckets as u32 - 1;
         let mut scratch: Vec<u32> = Vec::with_capacity(64);
@@ -387,15 +438,17 @@ impl Dictionary {
             start[b + 1] += start[b];
         }
         let mut fill = start.clone();
-        let mut ids = vec![0u32; start[buckets] as usize];
+        let max_id = counts.len().saturating_sub(1) as u32;
+        let mut ids = Packed::zeros(start[buckets] as usize, max_id);
         for (id, &(w, _)) in counts.iter().enumerate() {
             word_buckets(w, &mut scratch);
             for &b in &scratch {
-                ids[fill[b as usize] as usize] = id as u32;
+                ids.set_zero(fill[b as usize] as usize, id as u32);
                 fill[b as usize] += 1;
             }
         }
-        (start, ids)
+        drop(fill);
+        (Packed::new(&start), ids)
     }
 
     /// Number of words.
@@ -488,8 +541,11 @@ impl Dictionary {
                 continue;
             }
             last = b;
-            let (s, e) = (self.del_start[b as usize], self.del_start[b as usize + 1]);
-            out.extend_from_slice(&self.del_ids[s as usize..e as usize]);
+            let (s, e) = (
+                self.del_start.get(b as usize),
+                self.del_start.get(b as usize + 1),
+            );
+            out.extend((s as usize..e as usize).map(|i| self.del_ids.get(i)));
         }
         out.sort_unstable();
         out.dedup();
@@ -500,8 +556,8 @@ impl Dictionary {
         self.text.len()
             + self.words.len() * std::mem::size_of::<WordEntry>()
             + self.table.len() * 4
-            + self.del_start.len() * 4
-            + self.del_ids.len() * 4
+            + self.del_start.bytes.len()
+            + self.del_ids.bytes.len()
             + self.bigram_start.len() * 4
             + self.bigram_next.len() * 4
             + self.bigram_p.len() * 4
@@ -565,6 +621,20 @@ mod tests {
                 found += usize::from(p.is_some());
             }
             assert_eq!(found, d.successors(first).next.len());
+        }
+    }
+
+    #[test]
+    fn packed_values_read_back() {
+        for max in [0u32, 1, 2, 255, 84_556, 2_070_000, (1 << 25) - 1] {
+            let values: Vec<u32> = (0..1000u32)
+                .map(|i| i.wrapping_mul(2_654_435_761) % (max + 1))
+                .chain([max, 0, max])
+                .collect();
+            let packed = Packed::new(&values);
+            for (i, &v) in values.iter().enumerate() {
+                assert_eq!(packed.get(i), v, "max {max}, index {i}");
+            }
         }
     }
 

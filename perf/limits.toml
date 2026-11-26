@@ -23,10 +23,12 @@ hard_max2_us = 10_000         # second-slowest hard word; measured 125-236 us (2
                               # preempted sample). p99 is the budget.
 cold_p99_us = 1_000           # word decision after the CPU caches were emptied; measured 115-136 us
                               # (2026-11-26; 229-287 us before the ranking changes). 1 ms is the hook budget
-heap_bytes = 25_165_824       # 24 MiB; measured 15_581_387 (14.9 MiB), deterministic
-peak_rss_bytes = 83_886_080   # 80 MiB; measured 43.6-45.7 MiB (index build peak)
-used_private_bytes = 25_165_824 # 24 MiB; measured 15.8-15.9 MiB on Windows (2026-11-26): the
-                              # engine after the bench's typing, not just its index. No value on macOS
+heap_bytes = 12_582_912       # 12 MiB; measured 9_939_727 (9.5 MiB, 2026-11-26), deterministic.
+                              # 15_699_586 (15.0 MiB) before the delete index was bit-packed
+peak_rss_bytes = 83_886_080   # 80 MiB; measured 38.0-38.5 MiB (index build peak; 43.9 before)
+used_private_bytes = 16_777_216 # 16 MiB; measured 10.3-11.0 MiB on Windows (2026-11-26; 15.8-15.9
+                              # before the packed index): the engine after the bench's typing, not
+                              # just its index. No value on macOS
 
 # cargo run --release -p unflub-core --example quality -- --check perf/limits.toml
 # Deterministic (no timing, no OS checker), so the headroom is small. typo_exact_pct is a minimum
@@ -95,9 +97,9 @@ handles = 400                  # measured 209-215
 startup_ms = 2_000            # measured 99-183 ms (fits in one scheduling window of the cap)
 boundary_p99_us = 1_000       # measured 88-101 us
 char_p99_us = 20              # measured 0.1 us
-heap_bytes = 25_165_824       # 24 MiB; measured 14.9 MiB
-peak_rss_bytes = 83_886_080   # 80 MiB; measured 43.6 MiB
-used_private_bytes = 25_165_824 # 24 MiB; measured 15.9 MiB
+heap_bytes = 12_582_912       # 12 MiB; measured 9.5 MiB
+peak_rss_bytes = 83_886_080   # 80 MiB; measured 38.1 MiB
+used_private_bytes = 16_777_216 # 16 MiB; measured 10.3 MiB
 # No boundary_max_us or hard_max_us here: a single sample can land in one of the cap's ~430 ms
 # pauses (CI measured 459 ms on 2026-11-17), so maxima under the cap measure the cap, not unflub.
 # while busy, the hard cap lets the job run ~150 ms and then pauses
