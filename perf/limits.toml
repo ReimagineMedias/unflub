@@ -12,13 +12,17 @@
 [core]
 startup_ms = 600              # measured 93-139 ms: building the dictionary index
 boundary_p50_us = 50          # measured 0.1 us
-boundary_p99_us = 1_000       # measured 87-90 us; 1 ms is the whole hook budget per key
+boundary_p99_us = 1_000       # measured 64-79 us (2026-11-26; 98-122 before the ranking changes);
+                              # 1 ms is the whole hook budget per key
 boundary_max2_us = 10_000     # second-slowest of 20k keys; measured 196-951 us for the max. The single
                               # max is still reported but not gated: one preempted sample on a shared
                               # runner reached 11.3 ms on macOS (2026-11-25) with p99 at 152 us
 char_p99_us = 20              # measured 0.1 us
-hard_max2_us = 10_000         # second-slowest hard word; the max measured 145-454 us locally and
-                              # 2509 us once on a GitHub runner (one preempted sample). p99 is the budget.
+hard_max2_us = 10_000         # second-slowest hard word; measured 125-236 us (2026-11-26; 154-258
+                              # before the ranking changes), 2509 us once on a GitHub runner (one
+                              # preempted sample). p99 is the budget.
+cold_p99_us = 1_000           # word decision after the CPU caches were emptied; measured 115-136 us
+                              # (2026-11-26; 229-287 us before the ranking changes). 1 ms is the hook budget
 heap_bytes = 25_165_824       # 24 MiB; measured 15_581_387 (14.9 MiB), deterministic
 peak_rss_bytes = 83_886_080   # 80 MiB; measured 43.6-45.7 MiB (index build peak)
 used_private_bytes = 25_165_824 # 24 MiB; measured 15.8-15.9 MiB on Windows (2026-11-26): the

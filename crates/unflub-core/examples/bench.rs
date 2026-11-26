@@ -20,6 +20,12 @@ tomorrow; until then lets keep the scope small and focus on the issuses people \
 reported. Thanks for the quick turnaround, its definately appreciated!\n";
 
 const KEYS: usize = 100_000;
+/// Word decisions timed after evicting the CPU caches, and after trimming the working set.
+const COLD_WORDS: usize = 400;
+const TRIMMED_WORDS: usize = 60;
+/// Bigger than the last-level cache of the machines we run on (32 MB per core complex on the
+/// development laptop), and small enough for the low-end run's 128 MB commit limit.
+const EVICT_BYTES: usize = 64 << 20;
 
 const USAGE: &str = "usage: bench [--json] [--check <limits.toml>] [--section <name>]
 
@@ -188,6 +194,27 @@ fn main() {
         mb(memory.private)
     ));
 
+    // Real typing is not a hot loop: between words the hook thread sleeps and other programs
+    // take the CPU caches, and when memory runs short Windows trims the working set. Time word
+    // decisions in both states (after the memory readings, so the eviction buffer isn't in them).
+    let cold = stats(paced_boundaries(
+        &mut engine,
+        &ctx,
+        COLD_WORDS,
+        Pause::Evict,
+    ));
+    human.push(line("cold", &cold));
+    let trimmed = trim_supported().then(|| {
+        let trimmed = stats(paced_boundaries(
+            &mut engine,
+            &ctx,
+            TRIMMED_WORDS,
+            Pause::Trim,
+        ));
+        human.push(line("trimmed", &trimmed));
+        trimmed
+    });
+
     let metrics: Vec<(&'static str, Option<f64>)> = vec![
         ("startup_ms", Some(startup.as_secs_f64() * 1e3)),
         ("boundary_p50_us", Some(us(boundary.p50))),
@@ -197,6 +224,11 @@ fn main() {
         ("char_p99_us", Some(us(char.p99))),
         ("hard_max2_us", Some(us(hard.max2))),
         ("hard_max_us", Some(us(hard.max))),
+        ("cold_p50_us", Some(us(cold.p50))),
+        ("cold_p99_us", Some(us(cold.p99))),
+        ("cold_max_us", Some(us(cold.max))),
+        ("trimmed_p50_us", trimmed.as_ref().map(|t| us(t.p50))),
+        ("trimmed_max_us", trimmed.as_ref().map(|t| us(t.max))),
         ("heap_bytes", Some(dict.heap_bytes() as f64)),
         ("peak_rss_bytes", memory.peak_rss.map(|b| b as f64)),
         ("used_private_bytes", memory.private.map(|b| b as f64)),
@@ -297,6 +329,75 @@ fn to_json(
         json_str(std::env::consts::OS)
     )
 }
+
+/// What happens before each timed word end in [`paced_boundaries`].
+#[derive(Clone, Copy, PartialEq)]
+enum Pause {
+    /// Read a buffer larger than the CPU caches, as other programs do while you pause.
+    Evict,
+    /// Empty the working set, as Windows does to idle processes when memory runs short.
+    Trim,
+}
+
+/// Types the bench text and times `count` word ends, each after a pause of the given kind.
+fn paced_boundaries(
+    engine: &mut Engine,
+    ctx: &Context,
+    count: usize,
+    pause: Pause,
+) -> Vec<Duration> {
+    let evict = (pause == Pause::Evict).then(|| vec![1u8; EVICT_BYTES]);
+    let mut times = Vec::with_capacity(count);
+    engine.on_key(Key::Boundary('\n'), ctx);
+    for c in TEXT.chars().cycle() {
+        if times.len() == count {
+            break;
+        }
+        let key = key_for(c);
+        if matches!(key, Key::Boundary(_)) {
+            match &evict {
+                Some(buf) => {
+                    let sum = buf.iter().step_by(64).fold(0u8, |a, &b| a.wrapping_add(b));
+                    std::hint::black_box(sum);
+                }
+                None => trim_working_set(),
+            }
+            let t = Instant::now();
+            std::hint::black_box(engine.on_key(key, ctx));
+            times.push(t.elapsed());
+            engine.drain_events();
+        } else {
+            engine.on_key(key, ctx);
+        }
+    }
+    times
+}
+
+#[cfg(windows)]
+fn trim_supported() -> bool {
+    true
+}
+
+#[cfg(not(windows))]
+fn trim_supported() -> bool {
+    false
+}
+
+/// Moves every page of this process out of its working set (they stay in memory, on the
+/// standby list), so the next touch of each page is a soft fault.
+#[cfg(windows)]
+fn trim_working_set() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn K32EmptyWorkingSet(process: isize) -> i32;
+    }
+    // SAFETY: the pseudo-handle needs no closing and has the access EmptyWorkingSet needs.
+    unsafe { K32EmptyWorkingSet(GetCurrentProcess()) };
+}
+
+#[cfg(not(windows))]
+fn trim_working_set() {}
 
 #[path = "shared/limits.rs"]
 mod limits;

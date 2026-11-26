@@ -25,17 +25,20 @@ const TECH_COUNT: f64 = 200_000.0;
 /// A frequency dictionary with a delete index. Built once and shared between engines.
 pub struct Dictionary {
     text: String,
-    offsets: Vec<u32>,
-    /// Natural log of each word's relative frequency.
-    log_p: Vec<f32>,
+    /// Per word id: where its text starts and how long it is, and the natural log of its
+    /// relative frequency. Together, so ranking a candidate touches one cache line, not three.
+    words: Vec<WordEntry>,
     /// Open-addressed table of word ids + 1 (0 is empty), keyed by word hash.
     table: Vec<u32>,
     /// Delete index in CSR form: `del_ids[del_start[b]..del_start[b + 1]]` are the ids of words
     /// with a delete hashing to bucket `b`. Collisions only add candidates, never lose them.
     del_start: Vec<u32>,
     del_ids: Vec<u32>,
-    /// Sorted `(first_id << 32) | second_id` keys with P(second | first).
-    bigram_keys: Vec<u64>,
+    /// Bigrams in CSR form: the words that follow word `a` are
+    /// `bigram_next[bigram_start[a]..bigram_start[a + 1]]` (sorted), with P(next | a) in
+    /// `bigram_p`. Ranking reads one short run per previous word instead of searching them all.
+    bigram_start: Vec<u32>,
+    bigram_next: Vec<u32>,
     bigram_p: Vec<f32>,
     /// Common misspellings the ranking gets wrong, and their fixes (`collegue` to `colleague`,
     /// `alot` to `a lot`). None of them is a known word.
@@ -45,6 +48,40 @@ pub struct Dictionary {
     curated: Vec<u64>,
     /// Shorthand, brands, acronyms and names that are never corrected and never suggested.
     protected: HashSet<Box<str>>,
+}
+
+/// `start << LEN_BITS | len` into [`Dictionary::text`], and the word's log frequency.
+#[derive(Clone, Copy)]
+struct WordEntry {
+    span: u32,
+    log_p: f32,
+}
+
+const LEN_BITS: u32 = 6;
+const _: () = assert!(MAX_WORD < 1 << LEN_BITS);
+
+/// The words that may follow one word, with their conditional probabilities: a slice of the
+/// bigram list, searched from where the last lookup ended, so ids must come in ascending order.
+pub(crate) struct Successors<'a> {
+    next: &'a [u32],
+    p: &'a [f32],
+    from: usize,
+}
+
+impl Successors<'_> {
+    /// P(id | the word). Calls must come with ascending ids.
+    pub(crate) fn get(&mut self, id: u32) -> Option<f32> {
+        match self.next[self.from..].binary_search(&id) {
+            Ok(i) => {
+                self.from += i;
+                Some(self.p[self.from])
+            }
+            Err(i) => {
+                self.from += i;
+                None
+            }
+        }
+    }
 }
 
 fn hash(bytes: impl IntoIterator<Item = u8>) -> u32 {
@@ -257,14 +294,18 @@ impl Dictionary {
 
         let uni_total: f64 = counts.iter().map(|&(_, c)| c).sum();
         let mut text = String::with_capacity(counts.iter().map(|(w, _)| w.len()).sum());
-        let mut offsets = Vec::with_capacity(counts.len() + 1);
-        let mut log_p = Vec::with_capacity(counts.len());
+        let mut words = Vec::with_capacity(counts.len());
         for &(w, c) in &counts {
-            offsets.push(text.len() as u32);
+            let start = u32::try_from(text.len())
+                .ok()
+                .filter(|s| s.leading_zeros() >= LEN_BITS)
+                .expect("the word list fits the index");
+            words.push(WordEntry {
+                span: start << LEN_BITS | w.len() as u32,
+                log_p: (c.max(1.0) / uni_total).ln() as f32,
+            });
             text.push_str(w);
-            log_p.push((c.max(1.0) / uni_total).ln() as f32);
         }
-        offsets.push(text.len() as u32);
 
         let mut table = vec![0u32; (counts.len() * 2).next_power_of_two()];
         let mask = table.len() - 1;
@@ -289,26 +330,34 @@ impl Dictionary {
             .map(Box::from)
             .collect();
 
-        let mut bigrams: Vec<(u64, f32)> = bigram_raw
+        let mut bigrams: Vec<(u32, u32, f32)> = bigram_raw
             .into_iter()
             .map(|((a, b), c)| {
                 let p_ab = c / bi_total;
                 let p_a = counts[a].1 / uni_total;
                 let cond = (p_ab / p_a).min(1.0) as f32;
-                (((a as u64) << 32) | b as u64, cond)
+                (a as u32, b as u32, cond)
             })
             .collect();
-        bigrams.sort_unstable_by_key(|&(k, _)| k);
-        let (bigram_keys, bigram_p) = bigrams.into_iter().unzip();
+        bigrams.sort_unstable_by_key(|&(a, b, _)| (a, b));
+        let mut bigram_start = vec![0u32; counts.len() + 1];
+        for &(a, _, _) in &bigrams {
+            bigram_start[a as usize + 1] += 1;
+        }
+        for a in 0..counts.len() {
+            bigram_start[a + 1] += bigram_start[a];
+        }
+        let bigram_next = bigrams.iter().map(|&(_, b, _)| b).collect();
+        let bigram_p = bigrams.iter().map(|&(_, _, p)| p).collect();
 
         Self {
             text,
-            offsets,
-            log_p,
+            words,
             table,
             del_start,
             del_ids,
-            bigram_keys,
+            bigram_start,
+            bigram_next,
             bigram_p,
             misspellings,
             curated: curated_bits,
@@ -351,16 +400,17 @@ impl Dictionary {
 
     /// Number of words.
     pub fn word_count(&self) -> usize {
-        self.log_p.len()
+        self.words.len()
     }
 
     pub(crate) fn word(&self, id: u32) -> &str {
-        let (s, e) = (self.offsets[id as usize], self.offsets[id as usize + 1]);
-        &self.text[s as usize..e as usize]
+        let span = self.words[id as usize].span;
+        let start = (span >> LEN_BITS) as usize;
+        &self.text[start..start + (span & ((1 << LEN_BITS) - 1)) as usize]
     }
 
     pub(crate) fn log_p(&self, id: u32) -> f32 {
-        self.log_p[id as usize]
+        self.words[id as usize].log_p
     }
 
     /// Id of a lowercase word, if known.
@@ -398,12 +448,22 @@ impl Dictionary {
     }
 
     /// P(second | first) from the bigram list, if the pair is listed.
+    #[cfg(test)]
     pub(crate) fn bigram(&self, first: u32, second: u32) -> Option<f32> {
-        let key = ((first as u64) << 32) | second as u64;
-        self.bigram_keys
-            .binary_search(&key)
-            .ok()
-            .map(|i| self.bigram_p[i])
+        self.successors(first).get(second)
+    }
+
+    /// The listed words that may follow `first`.
+    pub(crate) fn successors(&self, first: u32) -> Successors<'_> {
+        let (s, e) = (
+            self.bigram_start[first as usize] as usize,
+            self.bigram_start[first as usize + 1] as usize,
+        );
+        Successors {
+            next: &self.bigram_next[s..e],
+            p: &self.bigram_p[s..e],
+            from: 0,
+        }
     }
 
     /// Pushes ids of words that may be within edit distance 2 of `typed` (lowercase) into
@@ -438,17 +498,18 @@ impl Dictionary {
     /// Approximate heap size in bytes, for reporting.
     pub fn heap_bytes(&self) -> usize {
         self.text.len()
-            + self.offsets.len() * 4
-            + self.log_p.len() * 4
+            + self.words.len() * std::mem::size_of::<WordEntry>()
             + self.table.len() * 4
             + self.del_start.len() * 4
             + self.del_ids.len() * 4
-            + self.bigram_keys.len() * 12
+            + self.bigram_start.len() * 4
+            + self.bigram_next.len() * 4
+            + self.bigram_p.len() * 4
     }
 
     /// Number of word pairs with a bigram probability.
     pub fn bigram_count(&self) -> usize {
-        self.bigram_keys.len()
+        self.bigram_next.len()
     }
 }
 
@@ -489,6 +550,22 @@ mod tests {
         let (t, n) = (d.id(b"the").unwrap(), d.id(b"then").unwrap());
         assert!(d.bigram(t, n).is_some());
         assert!(d.bigram(n, t).is_none());
+    }
+
+    #[test]
+    fn walking_successors_in_order_finds_every_bigram() {
+        let d = Dictionary::english();
+        for first in ["the", "i", "would", "zebra"] {
+            let first = d.id(first.as_bytes()).unwrap();
+            let mut walk = d.successors(first);
+            let mut found = 0;
+            for id in 0..d.word_count() as u32 {
+                let p = walk.get(id);
+                assert_eq!(p, d.bigram(first, id), "{} {}", d.word(first), d.word(id));
+                found += usize::from(p.is_some());
+            }
+            assert_eq!(found, d.successors(first).next.len());
+        }
     }
 
     #[test]

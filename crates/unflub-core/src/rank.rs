@@ -5,7 +5,7 @@
 //! A correction wins only if it beats every rival by a margin: other candidates, the typed word
 //! itself when it is a known word, and the hypothesis that an unknown word was meant.
 
-use crate::dict::Dictionary;
+use crate::dict::{Dictionary, Successors};
 use crate::distance::{self, MAX_LEN};
 use crate::layout::Adjacency;
 
@@ -82,6 +82,9 @@ pub struct Ranker {
     pub tuning: Tuning,
     adj: Adjacency,
     scratch: Vec<u32>,
+    /// The candidates of a plausible length.
+    near: Vec<u32>,
+    table: distance::Scratch,
 }
 
 impl Ranker {
@@ -90,6 +93,8 @@ impl Ranker {
             tuning: TUNING,
             adj,
             scratch: Vec::with_capacity(4096),
+            near: Vec::with_capacity(4096),
+            table: distance::Scratch::default(),
         }
     }
 
@@ -97,12 +102,14 @@ impl Ranker {
         self.adj = adjacency;
     }
 
-    fn context_log_p(dict: &Dictionary, id: u32, prev: Option<u32>) -> f32 {
-        match prev {
+    /// `next` holds the words that may follow the previous word, if there is one. Calls with
+    /// the same `next` must come with ascending ids.
+    fn context_log_p(dict: &Dictionary, id: u32, next: Option<&mut Successors<'_>>) -> f32 {
+        match next {
             None => dict.log_p(id),
-            Some(p) => {
+            Some(next) => {
                 let uni = dict.log_p(id).exp();
-                let bi = dict.bigram(p, id).unwrap_or(0.0);
+                let bi = next.get(id).unwrap_or(0.0);
                 (BIGRAM_WEIGHT * bi + (1.0 - BIGRAM_WEIGHT) * uni).ln()
             }
         }
@@ -124,7 +131,7 @@ impl Ranker {
         }
         let own = dict.id(typed);
         let rival = match own {
-            Some(own) => Self::context_log_p(dict, own, prev),
+            Some(own) => Self::context_log_p(dict, own, prev.map(|p| dict.successors(p)).as_mut()),
             None => match leave_alone {
                 Some(bonus) => {
                     let extra = typed.len() as f32 - 4.0;
@@ -141,11 +148,14 @@ impl Ranker {
         let limit =
             (typed.len() as f32 * MAX_COST_PER_LETTER).min(MAX_COST) + 2.0 * distance::EDIT_BASE;
         let weight = self.tuning.edit_weight;
+        let del = distance::DeleteCosts::new(&self.adj, typed);
         dict.candidates(typed, &mut self.scratch);
-        let mut best: Option<(u32, f32)> = None;
-        let mut second = f32::NEG_INFINITY;
-        // Ids run from frequent to rare, so the bar rises quickly and most rare candidates are
-        // dismissed on frequency alone, before computing a distance.
+        // Hundreds of candidates sit at random places in the index. This first pass reads each
+        // one's entry and the first byte of its text: independent loads the CPU overlaps. In the
+        // ranking pass each would wait behind the distance before it, which is most of the cost
+        // when typing resumes after a pause and the index is no longer in the CPU caches.
+        self.near.clear();
+        let mut touched = 0u8;
         for &id in &self.scratch {
             if Some(id) == own {
                 continue;
@@ -154,7 +164,18 @@ impl Ranker {
             if word.len().abs_diff(typed.len()) > 3 || cuts_short_word(typed, word) {
                 continue;
             }
-            let lp = Self::context_log_p(dict, id, prev);
+            touched ^= word.first().copied().unwrap_or_default();
+            self.near.push(id);
+        }
+        std::hint::black_box(touched);
+        let mut next = prev.map(|p| dict.successors(p));
+        let mut best: Option<(u32, f32)> = None;
+        let mut second = f32::NEG_INFINITY;
+        // Ids run from frequent to rare, so the bar rises quickly and most rare candidates are
+        // dismissed on frequency alone, before computing a distance.
+        for &id in &self.near {
+            let word = dict.word(id).as_bytes();
+            let lp = Self::context_log_p(dict, id, next.as_mut());
             let bar = second.max(rival);
             let room = if bar.is_finite() {
                 ((lp - bar) / weight).min(limit)
@@ -164,7 +185,7 @@ impl Ranker {
             if room <= 0.0 {
                 continue;
             }
-            let Some(mut cost) = distance::weighted(&self.adj, typed, word, room) else {
+            let Some(mut cost) = self.table.weighted(&self.adj, &del, word, room) else {
                 continue;
             };
             if drops_inflection(typed, word) {
