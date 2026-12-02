@@ -10,7 +10,7 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Can it see my passwords?",
-    a: "No. unflub ignores password fields, and it skips 1Password, Bitwarden, KeePass and KeePassXC by default. You can add any other app under Apps in Settings.",
+    a: "unflub skips the password fields Windows reports as password fields, also after you reveal what you typed, in browsers and standard Windows boxes. It skips 1Password, Bitwarden, KeePass and KeePassXC by default, and you can add any other app under Apps in Settings, such as one whose password box Windows can't see.",
   },
   {
     q: "Does unflub send anything over the internet?",

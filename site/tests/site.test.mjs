@@ -326,3 +326,12 @@ test("the privacy page says the Stats page keeps the words unflub fixed", () => 
   }
   assert.match(proseOf(pages.get("/privacy/")), /Your Stats page keeps the words unflub fixed\. They stay on this computer\./);
 });
+
+test("password copy promises only what Windows reports", () => {
+  // Fields Windows can't describe (some Java and canvas apps) can't be detected (#40), so no "always".
+  const app = readFileSync(new URL("../../app/src/i18n/en.ts", import.meta.url), "utf8");
+  for (const [where, text] of [...[...pages].map(([path, doc]) => [path, doc.querySelector("body")?.text ?? ""]), ["en.ts", app]]) {
+    assert.doesNotMatch(text, /password fields are always skipped|always skips? password/i, `${where} promises every password field`);
+  }
+  assert.match(proseOf(pages.get("/privacy/")), /skips the password fields Windows reports as password fields/);
+});
