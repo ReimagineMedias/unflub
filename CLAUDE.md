@@ -73,7 +73,7 @@ Repo is private until v0.1, then flipped public.
   When focus leaves, the hold ends and the key is set aside. It is sent only if focus returns within
   one second to the original element with its own child ID and no input was missed (`policy::HeldFocus`,
   #66). Pause or quit sends a Backspace that is still held at its original focus. Learning after
-  `learnAfterUndos` undos (default 2), counts in `undo-counts.json` only with Stats "Keep a list" on, none while learning is off; Clear history clears them (engine too, via `undo_counts_epoch`). Never call `ISpellChecker::Add` (shared Windows
+  `learnAfterUndos` undos (default 2), never saved where `policy::keep_words` is false (terminals, unknown apps; `live.rs`, #226), counts in `undo-counts.json` only with Stats "Keep a list" on, none while learning is off; Clear history clears them (engine too, via `undo_counts_epoch`). Never call `ISpellChecker::Add` (shared Windows
   dictionary); `spell.rs` has a test that scans the workspace for it.
 - Engine panics: the engine's hook writes `engine-crash.json` (Sentry event JSON: `symbolic` debug images use the
   field names `name` and `id`, not `code_file`/`debug_id`) and ends the process with `TerminateProcess` (exit 101);
