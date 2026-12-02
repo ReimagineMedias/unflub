@@ -299,3 +299,22 @@ test("undo copy matches the app: Backspace twice, and learning after the same fi
   assert.match(proseOf(pages.get("/")), /Press Backspace twice right after it and your word comes back\. Undo the same fix twice/);
   assert.match(readme, /Press Backspace twice right after a fix and your word comes back\. Undo the same fix twice/);
 });
+
+test("update check copy matches the app: at every start and daily, whatever Automatic updates says", () => {
+  // updates.rs: the manifest is fetched at launch and checked daily; autoUpdate only decides the download.
+  const readme = readFileSync(new URL("../../README.md", import.meta.url), "utf8").replace(/\s+/g, " ");
+  for (const [where, text] of [...[...pages].map(([path, doc]) => [path, proseOf(doc)]), ["README.md", readme]]) {
+    assert.doesNotMatch(text, /(^|[.>] )Once a day,? (it|unflub) (checks|downloads)|checks for updates once a day/, `${where} says the check is only daily`);
+    assert.doesNotMatch(text, /stops checking|choose on first run/i, `${where} promises a switch that doesn't exist`);
+  }
+  for (const [path, doc] of pages) {
+    assert.equal(doc.querySelector('[role="switch"][aria-label="Check for updates"]'), null, `${path} shows a Check for updates switch`);
+  }
+  const privacy = proseOf(pages.get("/privacy/"));
+  assert.match(privacy, /Every time unflub starts, and once a day after that, it downloads a signed list of releases/);
+  assert.match(privacy, /Off, unflub still checks and shows the update on the About page/);
+  assert.match(proseOf(pages.get("/terms/")), /Turning off Automatic updates in Settings > Privacy stops the downloads, not the check/);
+  assert.match(readme, /At every start and once a day, unflub downloads/);
+  const architecture = readFileSync(new URL("../../docs/architecture.md", import.meta.url), "utf8").replace(/\s+/g, " ");
+  assert.doesNotMatch(architecture, /the only thing unflub posts is usage stats/, "architecture.md forgets crash reports");
+});
