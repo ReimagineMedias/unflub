@@ -134,12 +134,17 @@ import { SITE } from "../data/site";
     versions. Text you typed is never in it, and your user folder is cut out of every file path.
   </p>
 
-  <h2>The daily update check</h2>
+  <h2>The update check</h2>
   <p>
-    Once a day, unflub downloads a signed list of releases from our server. Everyone gets the same file, and unflub decides on
-    your computer whether an update applies. The request carries only the unflub version, such as {SITE.version}. If an update
-    applies, unflub downloads it, checks its signature and installs it when you restart or quit unflub, never while you type.
-    You can turn off Automatic updates in Settings &gt; Privacy.
+    Every time unflub starts, and once a day after that, it downloads a signed list of releases from our server. Everyone gets
+    the same file, and unflub decides on your computer whether an update applies. The request carries only the unflub version,
+    such as {SITE.version}.
+  </p>
+  <p>
+    Automatic updates, in Settings &gt; Privacy, decides only what happens next. On, unflub downloads the update, checks its
+    signature and installs it when you restart or quit unflub, never while you type. Off, unflub still checks and shows the
+    update on the About page, and it installs only when you choose. No switch in the app stops the check itself; an
+    organization can turn it off with machine policy.
   </p>
 
   <h2>Your Stats page stays home</h2>
@@ -178,7 +183,7 @@ import { SITE } from "../data/site";
   </p>
 
   <p class="small updated">
-    Last updated <time datetime="2026-11-25">November 25, 2026</time>. unflub is an <a href={SITE.org.url}>RMGN</a> product.
+    Last updated <time datetime="2026-12-02">December 2, 2026</time>. unflub is an <a href={SITE.org.url}>RMGN</a> product.
   </p>
 </Subpage>
 

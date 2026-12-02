@@ -364,8 +364,9 @@ The part of unflub that sees your keys has no network code. CI enforces it. Keys
 has no network code (see [Two processes](#two-processes)). Nothing typed ever leaves the
 computer: words reach only the engine, the pill and, over the local pipe, the app's Stats page,
 `stats.json` in the local app data folder (`%LOCALAPPDATA%`, which never roams). Updates are static downloads from dl.rmgn.net and GitHub
-Releases; the only thing unflub posts is usage stats to api.rmgn.net (contract:
-`D:\Code\rmgn-api\docs\unflub-contract.md`). Nothing carries an identifier.
+Releases; unflub posts only usage stats to api.rmgn.net (contract:
+`D:\Code\rmgn-api\docs\unflub-contract.md`) and crash reports to Sentry (`crash.rs`, see the table).
+Nothing carries an identifier.
 
 | What | When | Carries | Off switch |
 |---|---|---|---|
