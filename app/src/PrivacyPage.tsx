@@ -4,6 +4,7 @@ import { ExternalLink, Row, Segmented, Switch } from "./components";
 import { t, type StringKey } from "./i18n";
 import { LINKS } from "./links";
 import type { AppInfo, Settings } from "./types";
+import { orgManaged, selfUpdates, updatedByKey } from "./updateSource";
 
 /** What a usage report holds, one plain line per group (the groups of the report's contract). */
 const SENT: [StringKey, StringKey][] = [
@@ -22,6 +23,9 @@ export function PrivacyPage({ settings: s, info, update }: {
   update: (patch: Partial<Settings>) => void;
 }) {
   const m = info?.managed;
+  const source = info?.installSource ?? "installer";
+  // Only the setup's copies download updates; for the others the switch would do nothing.
+  const autoUpdateOff = m?.disableUpdates || !selfUpdates(source);
 
   return (
     <>
@@ -67,9 +71,10 @@ export function PrivacyPage({ settings: s, info, update }: {
 
       <div className="section-title">{t("privacy.updates")}</div>
       <div className="card">
-        <Row label={t("privacy.autoUpdate")} hint={m?.disableUpdates ? t("privacy.managed") : t("privacy.autoUpdate.hint")}>
-          <Switch label={t("privacy.autoUpdate")} disabled={m?.disableUpdates}
-            checked={s.autoUpdate && !m?.disableUpdates} onChange={(v) => update({ autoUpdate: v })} />
+        <Row label={t("privacy.autoUpdate")} hint={m?.disableUpdates ? t("privacy.managed")
+          : !selfUpdates(source) ? t(updatedByKey(source, orgManaged(info))) : t("privacy.autoUpdate.hint")}>
+          <Switch label={t("privacy.autoUpdate")} disabled={autoUpdateOff}
+            checked={s.autoUpdate && !autoUpdateOff} onChange={(v) => update({ autoUpdate: v })} />
         </Row>
         <Row label={t("privacy.channel")} hint={m?.disableUpdates ? t("privacy.managed") : t("privacy.channel.hint")}>
           <Segmented label={t("privacy.channel")} disabled={m?.disableUpdates} value={s.channel} onChange={(v) => update({ channel: v })} options={[
