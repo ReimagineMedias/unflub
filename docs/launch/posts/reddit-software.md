@@ -44,8 +44,8 @@ sentences and leaves camelCase, paths and anything in backticks alone.
 not typing.
 
 **Privacy.** Nothing you type leaves the computer. It checks for updates once a day with no ID attached.
-Anonymous usage counts and crash reports are on by default; the first-run tour asks, and one switch turns
-them off.
+Anonymous usage counts and crash reports are on by default, and a switch for each in Settings > Privacy
+turns them off.
 
 **Limits.** Windows only and English only for now. The installer isn't signed yet, so SmartScreen will show a
 warning.

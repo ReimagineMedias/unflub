@@ -65,7 +65,7 @@ How it works:
 Privacy, since a keyboard hook should make you ask: nothing you type leaves your computer. The part that reads
 your keys runs as its own process with no network code, and CI fails if anyone adds some. The app does send
 a daily update check with the app and Windows version and no ID. Anonymous usage counts and crash reports are
-on by default; the first-run tour asks, and one switch turns them off. The local Stats page with your top
+on by default, and a switch for each in Settings > Privacy turns them off. The local Stats page with your top
 typos never leaves the machine. The code is MIT, so you can check all of this.
 
 Limits, honestly:
@@ -88,7 +88,7 @@ I'd like to hear where it fixed something it shouldn't have, and which apps it m
 
 - **"Why is telemetry on by default?"** Say what it is: daily counts of corrections and undos, p99
   latencies, crash and hook-reinstall counts, and which settings are on, with no ID and no text. It tells me whether the undo rate
-  means the defaults are wrong. The tour asks on first run, the switch is in Settings > Privacy, and
+  means the defaults are wrong. Both switches are in Settings > Privacy, and
   `HKLM\Software\Policies\RMGN\unflub` turns it off for a whole organisation. Do not argue; if people want
   it off by default, take that as feedback.
 - **"Isn't this a keylogger?"** It is a keyboard hook, like every tool of this kind. Point to the code,

@@ -28,7 +28,7 @@ apps, and the ones I use most, AI prompt boxes and chat apps, aren't among them.
 - Skips terminals, password fields and password managers by default, and leaves code alone.
 - About 0.1 ms per word, about 20 MB in the background, nothing while you're not typing.
 - Nothing you type leaves the PC. It checks for updates daily, and anonymous usage counts and crash reports
-  are on unless you turn them off on first run.
+  are on unless you turn them off in Settings > Privacy.
 
 Free, MIT licensed. English only for now. The installer isn't signed yet, so SmartScreen will warn you.
 
