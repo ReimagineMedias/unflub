@@ -21,6 +21,10 @@ export const FAQ: { q: string; a: string }[] = [
     a: "Terminals are skipped by default, so Windows Terminal, PowerShell, Command Prompt and WSL get exactly what you type. In an editor, unflub fixes comments and plain sentences but leaves camelCase, snake_case, file paths, links and anything in backticks alone.",
   },
   {
+    q: "Which languages does it fix?",
+    a: "unflub fixes English for now. If you also type in another language, it may change those words into English ones, so pause it or leave out the apps you write them in.",
+  },
+  {
     q: "Will it slow my computer down?",
     a: `It sits at about ${memory.value.replace("~", "")} ${memory.unit} of memory and uses next to no CPU while you aren't typing. Checking a word takes about ${decide.value} ${decide.unit}, so the fix is in before your next key lands.`,
   },

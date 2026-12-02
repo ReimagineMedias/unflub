@@ -20,7 +20,7 @@ import TurnstileNotice from "../components/TurnstileNotice.astro";
     <section class="os ready" aria-labelledby="os-windows">
       <div>
         <h2 id="os-windows">Windows</h2>
-        <p>Windows 10 and 11. Version {SITE.version}.</p>
+        <p>Windows 10 and 11. Version {SITE.version}. unflub fixes English for now.</p>
       </div>
       <div class="get">
         <DownloadButton />
@@ -42,7 +42,11 @@ import TurnstileNotice from "../components/TurnstileNotice.astro";
 
   <h2>After you install</h2>
   <ol>
-    <li>Run the installer. unflub starts in the system tray and opens a short tour where you can try a fix.</li>
+    <li>
+      Run the installer. Windows may show a SmartScreen warning because the installer isn't signed yet. Choose More info, then
+      Run anyway.
+    </li>
+    <li>unflub starts in the system tray and opens a short tour where you can try a fix.</li>
     <li>Type in any app. When you finish a misspelled word, unflub fixes it and shows a small capsule above it.</li>
     <li>
       If a fix is wrong, press Backspace twice right after it and your word comes back. Undo the same fix twice and unflub stops
