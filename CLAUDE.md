@@ -135,6 +135,10 @@ Repo is private until v0.1, then flipped public.
   (SHA-256 re-checked before install); install only on Restart now or tray Quit. A download kept across a restart
   is dropped unless the cached verified manifest still offers that exact file (`still_offered`). Only `install-source` = installer
   self-updates (`install.rs`); winget, chocolatey, scoop, store show "Update with ..." instead. Release builds only.
+  The MSI writes `install-source` = `msi` (`windows/install-source.wxs`, file `install-source-msi` via
+  `$(sys.SOURCEFILEDIR)`: Tauri compiles fragments in place); a Program Files copy without a marker or `uninstall.exe` is
+  `msi` too. MSI copies never self-update (#46) and count as `installer` in the usage report (the contract has no `msi`).
+  Non-installer copies: Automatic updates switch off, critical banner without Update now (`app/src/updateSource.ts`).
 - Privacy/network map is in `docs/architecture.md#network-and-privacy`. Usage stats (`usage.rs`) and crash reports
   (`crash.rs`, Sentry, inert without `SENTRY_DSN` at build time) default ON. The tour asks only about crash reports and
   shows the Terms line on its last step; usage stats are switched off only in Settings > Privacy. Tests pin the payload

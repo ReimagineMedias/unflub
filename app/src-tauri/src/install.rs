@@ -2,15 +2,17 @@
 //!
 //! The setup and the package managers leave a one-line `install-source` file beside
 //! `unflub.exe`: the NSIS setup writes `installer`, or what `/SOURCE=` says (the winget
-//! manifest passes `/SOURCE=winget`, the Chocolatey package `/SOURCE=chocolatey`); the Scoop
-//! manifest writes `scoop`. Without the file: an MSIX package is `store`, an MSI or NSIS install
-//! is `installer` (its uninstaller is beside it, or it lives under Program Files), and anything
-//! else is `portable`.
+//! manifest passes `/SOURCE=winget`, the Chocolatey package `/SOURCE=chocolatey`); the MSI
+//! writes `msi` (`windows/install-source.wxs`); the Scoop manifest writes `scoop`. Without the
+//! file: an MSIX package is `store`, an NSIS install is `installer` (its uninstaller is beside
+//! it), a copy under Program Files without one is `msi` (the setup installs per user, so only the
+//! MSI puts unflub there), and anything else is `portable`.
 //!
 //! Only `installer` copies update themselves. The others show "Update with …" and leave it to
 //! their tool: winget, Chocolatey, Scoop and the Store track the version they installed and
-//! would be confused by a copy that changed under them, and a portable copy has no installer
-//! to run.
+//! would be confused by a copy that changed under them, a per-user setup can't update a
+//! per-machine MSI install (it would install a second copy, #46), and a portable copy has no
+//! installer to run.
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -21,6 +23,8 @@ pub const MARKER: &str = "install-source";
 #[serde(rename_all = "kebab-case")]
 pub enum InstallSource {
     Installer,
+    /// The per-machine MSI. Updated with the next `.msi`, by whoever installed it.
+    Msi,
     Winget,
     Chocolatey,
     Scoop,
@@ -31,7 +35,8 @@ pub enum InstallSource {
 impl InstallSource {
     fn parse(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
-            "installer" | "setup" | "msi" => Some(Self::Installer),
+            "installer" | "setup" => Some(Self::Installer),
+            "msi" => Some(Self::Msi),
             "winget" => Some(Self::Winget),
             "chocolatey" | "choco" => Some(Self::Chocolatey),
             "scoop" => Some(Self::Scoop),
@@ -54,7 +59,7 @@ impl InstallSource {
         else {
             return Self::Portable;
         };
-        detect_in(&dir, packaged())
+        detect_in(&dir, packaged(), &program_files())
     }
 }
 
@@ -70,12 +75,15 @@ pub fn login_allowed(source: InstallSource) -> bool {
         return false;
     };
     let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    let program_files: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]
+    login_allowed_in(&dir, source, local.as_deref(), &program_files())
+}
+
+fn program_files() -> Vec<PathBuf> {
+    ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]
         .iter()
         .filter_map(std::env::var_os)
         .map(PathBuf::from)
-        .collect();
-    login_allowed_in(&dir, source, local.as_deref(), &program_files)
+        .collect()
 }
 
 /// Windows paths compare without regard to case.
@@ -96,7 +104,10 @@ fn login_allowed_in(
     program_files: &[PathBuf],
 ) -> bool {
     match source {
-        InstallSource::Installer | InstallSource::Winget | InstallSource::Chocolatey => {
+        InstallSource::Installer
+        | InstallSource::Msi
+        | InstallSource::Winget
+        | InstallSource::Chocolatey => {
             local_appdata.is_some_and(|l| same_path(dir, &l.join("unflub")))
                 || program_files
                     .iter()
@@ -112,7 +123,7 @@ fn login_allowed_in(
     }
 }
 
-fn detect_in(dir: &Path, packaged: bool) -> InstallSource {
+fn detect_in(dir: &Path, packaged: bool, program_files: &[PathBuf]) -> InstallSource {
     if let Some(source) = std::fs::read_to_string(dir.join(MARKER))
         .ok()
         .and_then(|s| InstallSource::parse(&s))
@@ -122,12 +133,10 @@ fn detect_in(dir: &Path, packaged: bool) -> InstallSource {
     if packaged {
         return InstallSource::Store;
     }
-    let program_files = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]
-        .iter()
-        .filter_map(std::env::var_os)
-        .any(|pf| dir.starts_with(pf));
-    if dir.join("uninstall.exe").exists() || program_files {
+    if dir.join("uninstall.exe").exists() {
         InstallSource::Installer
+    } else if program_files.iter().any(|pf| dir.starts_with(pf)) {
+        InstallSource::Msi
     } else {
         InstallSource::Portable
     }
@@ -169,11 +178,13 @@ mod tests {
             (" Installer ", InstallSource::Installer),
             ("chocolatey", InstallSource::Chocolatey),
             ("portable", InstallSource::Portable),
+            ("msi", InstallSource::Msi),
+            ("MSI\r\n", InstallSource::Msi),
         ] {
             let dir = temp("marker");
             std::fs::write(dir.join(MARKER), text).unwrap();
             std::fs::write(dir.join("uninstall.exe"), "").unwrap();
-            assert_eq!(detect_in(&dir, true), want, "{text:?}");
+            assert_eq!(detect_in(&dir, true, &[]), want, "{text:?}");
             let _ = std::fs::remove_dir_all(dir);
         }
     }
@@ -181,13 +192,13 @@ mod tests {
     #[test]
     fn without_a_marker() {
         let dir = temp("plain");
-        assert_eq!(detect_in(&dir, false), InstallSource::Portable);
-        assert_eq!(detect_in(&dir, true), InstallSource::Store);
+        assert_eq!(detect_in(&dir, false, &[]), InstallSource::Portable);
+        assert_eq!(detect_in(&dir, true, &[]), InstallSource::Store);
         std::fs::write(dir.join("uninstall.exe"), "").unwrap();
-        assert_eq!(detect_in(&dir, false), InstallSource::Installer);
+        assert_eq!(detect_in(&dir, false, &[]), InstallSource::Installer);
         std::fs::write(dir.join(MARKER), "something new").unwrap();
         assert_eq!(
-            detect_in(&dir, false),
+            detect_in(&dir, false, &[]),
             InstallSource::Installer,
             "unknown text is ignored"
         );
@@ -195,10 +206,31 @@ mod tests {
     }
 
     #[test]
+    fn under_program_files_without_a_marker_is_the_msi() {
+        // The setup installs per user, so only the MSI puts unflub under Program Files (#46).
+        let root = temp("pf");
+        let dir = root.join("unflub");
+        std::fs::create_dir_all(&dir).unwrap();
+        let pf = [root.clone()];
+        assert_eq!(detect_in(&dir, false, &pf), InstallSource::Msi);
+        assert_eq!(
+            detect_in(&dir, false, &[]),
+            InstallSource::Portable,
+            "the same folder outside Program Files"
+        );
+        // The setup's uninstaller beside it still means the setup.
+        std::fs::write(dir.join("uninstall.exe"), "").unwrap();
+        assert_eq!(detect_in(&dir, false, &pf), InstallSource::Installer);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn who_updates() {
         assert!(InstallSource::Installer.self_updates());
-        // Package managers own their copies (review: packaging).
+        // Package managers own their copies (review: packaging), and a per-user setup can't
+        // update a per-machine MSI install: it adds a second copy (#46).
         for s in [
+            InstallSource::Msi,
             InstallSource::Winget,
             InstallSource::Chocolatey,
             InstallSource::Scoop,
@@ -219,6 +251,7 @@ mod tests {
         assert!(ok(r"C:\Users\a\AppData\Local\unflub", Installer));
         assert!(ok(r"c:\users\A\appdata\local\UNFLUB\", Winget));
         assert!(ok(r"C:\Program Files\unflub", Installer));
+        assert!(ok(r"C:\Program Files\unflub", Msi));
         assert!(ok(r"C:\Users\a\AppData\Local\unflub", Chocolatey));
         // Dev and release builds in a checkout, even if something calls them "installer".
         assert!(!ok(
@@ -247,6 +280,10 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&InstallSource::Winget).unwrap(),
             "\"winget\""
+        );
+        assert_eq!(
+            serde_json::to_string(&InstallSource::Msi).unwrap(),
+            "\"msi\""
         );
     }
 }

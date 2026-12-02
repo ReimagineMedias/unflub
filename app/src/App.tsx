@@ -347,6 +347,8 @@ export default function App() {
   const pending = (u.state === "ready" || u.state === "available") && laterFor !== u.version ? u : null;
   const source = info?.installSource ?? "installer";
   const selfUpdates = source === "installer";
+  // A machine policy means an organization deployed this copy (and its MSI updates).
+  const orgManaged = info ? Object.values(info.managed).some(Boolean) : false;
   const mainMode = MAIN_MODES.find((m) => m.value === s.mode);
   const singleEngine = s.mode === "system-only" || s.mode === "bundled-only";
 
@@ -551,7 +553,7 @@ export default function App() {
                       {pending.critical && <em className="tag">{t("about.critical")}</em>}
                     </span>
                     <small>{
-                      !selfUpdates ? t(source === "scoop" ? "about.via.scoop" : source === "winget" ? "about.via.winget" : source === "chocolatey" ? "about.via.chocolatey" : source === "store" ? "about.via.store" : "about.via.portable")
+                      !selfUpdates ? t(source === "scoop" ? "about.via.scoop" : source === "winget" ? "about.via.winget" : source === "chocolatey" ? "about.via.chocolatey" : source === "store" ? "about.via.store" : source === "msi" ? (orgManaged ? "about.via.org" : "about.via.msi") : "about.via.portable")
                       : t(pending.state === "ready" ? "about.ready.hint" : "about.available.hint")
                     }</small>
                     {pending.notes && <ReleaseNotes notes={pending.notes} />}
@@ -564,6 +566,8 @@ export default function App() {
                       </>
                     ) : source === "portable" ? (
                       <ExternalLink className="btn" href={`${LINKS.site}download/`}>{t("about.via.download")}</ExternalLink>
+                    ) : source === "msi" && !orgManaged ? (
+                      <ExternalLink className="btn" href={`${LINKS.repo}/releases/tag/v${pending.version}`}>{t("about.via.msi.download")}</ExternalLink>
                     ) : null}
                   </div>
                 </div>

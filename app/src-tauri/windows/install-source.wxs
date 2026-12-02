@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Tells unflub it came from the MSI (bundle > windows > wix > fragmentPaths in tauri.conf.json).
+
+  Installs `install-source` (the text "msi", from install-source-msi beside this file) next to
+  unflub.exe. unflub reads it (src/install.rs) and never updates an MSI copy itself: its updater
+  runs the per-user setup, which would install a second copy in %LOCALAPPDATA% (issue 46).
+  Windows Installer removes the file on uninstall. Tauri compiles fragments from where they are,
+  so $(sys.SOURCEFILEDIR) is this folder.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <!-- Referenced from tauri.conf.json (componentGroupRefs) so the linker includes this fragment. -->
+    <ComponentGroup Id="UnflubInstallSource">
+      <ComponentRef Id="UnflubInstallSourceFile" />
+    </ComponentGroup>
+
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="UnflubInstallSourceFile" Guid="8DB94799-74DB-4CDE-8A88-E8002A01217B">
+        <File Id="UnflubInstallSourceFile" Name="install-source" Source="$(sys.SOURCEFILEDIR)install-source-msi" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

@@ -202,7 +202,9 @@ None are set today. Before adding them, see "Keep the signing keys out of the bu
   from the tray, never on its own. With the switch off, unflub only tells you.
 - Only copies installed by the setup update themselves. winget, Chocolatey, Scoop, Store and
   portable copies show how to update with their tool (`install-source` beside `unflub.exe`, see
-  `app/src-tauri/src/install.rs`).
+  `app/src-tauri/src/install.rs`). MSI copies (the MSI writes `msi`,
+  `app/src-tauri/windows/install-source.wxs`) link to the release's `.msi`, or say "Updated by
+  your organization" under a machine policy: the per-user setup would install a second copy.
 - The `DisableUpdates` machine policy (`HKLM\Software\Policies\RMGN\unflub`) turns all of this
   off. `DisableRemoteConfig` ignores the manifest's flags and message.
 - Dev builds never check in the background and refuse to install.
@@ -361,7 +363,7 @@ app's rollout percentage says.
 Each one tells unflub where it came from, and none of those copies updates itself: winget passes
 `/SOURCE=winget` to the setup and Chocolatey `/SOURCE=chocolatey`, and Scoop writes
 `install-source` itself. About then says "Update with winget/Chocolatey/Scoop" (see "How the app
-updates"). Only a copy from the setup (or an MSI) updates itself.
+updates"). Only a copy from the setup updates itself; an MSI copy is updated with the next MSI.
 
 ### winget
 

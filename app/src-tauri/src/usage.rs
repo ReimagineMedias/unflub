@@ -204,7 +204,11 @@ const UI_LANGUAGE: &str = "en";
 impl Env {
     pub fn of(f: &EnvFacts) -> Self {
         Self {
-            install_source: f.install_source,
+            // The contract has no `msi` (yet): an MSI copy counts with the setup's.
+            install_source: match f.install_source {
+                InstallSource::Msi => InstallSource::Installer,
+                source => source,
+            },
             days_since_install: days_bucket(f.days_since_install),
             windows_build: f.windows_build.map(build_bucket),
             keyboard_language: f.keyboard_langid.map(keyboard_language),
@@ -1297,6 +1301,7 @@ mod tests {
         let mut facts = Vec::new();
         for source in [
             InstallSource::Installer,
+            InstallSource::Msi,
             InstallSource::Winget,
             InstallSource::Chocolatey,
             InstallSource::Scoop,
