@@ -14,6 +14,7 @@ export const en = {
   "nav.stats": "Stats",
   "nav.privacy": "Privacy",
   "nav.about": "About",
+  "nav.about.update": ", update available",
   "status.on": "Fixing typos",
   "status.paused": "Paused",
   // unflub paused itself (another app interferes with keyboard input), as the tray says.
@@ -37,6 +38,10 @@ export const en = {
   "tour.undo.title": "Take it back",
   "tour.undo.lead": "Changed your mind? Press Backspace twice.",
   "tour.undo.ask": "Undo?",
+  // What a screen reader hears when the practice pill changes; the pill itself shows symbols.
+  "tour.pill.fixed": "Fixed {from} to {to}. Press Backspace twice to undo.",
+  "tour.pill.asking": "Undo? Press Backspace again to get {from} back.",
+  "tour.pill.undone": "Undone. {to} is back.",
   "tour.undo.done.never": "Got it. Your word is back.",
   "tour.undo.done.one": "Got it. Undo the same fix {n} time and unflub stops making it.",
   "tour.undo.done.many": "Got it. Undo the same fix {n} times and unflub stops making it.",
@@ -167,6 +172,7 @@ export const en = {
   "apps.never.hint": "Use the program's .exe file name. Some Microsoft Store apps run in a shared Windows process and can't be excluded individually.",
   "apps.invalid": "Enter a file name ending in .exe, like code.exe.",
   "apps.placeholder": "app.exe",
+  "apps.add": "App to add, by its .exe file name",
   "apps.empty": "No apps excluded.",
 
   // Dictionary
@@ -175,6 +181,7 @@ export const en = {
   "dictionary.words": "Your words",
   "dictionary.words.hint": "Names, slang, product names. Words you undo land here too.",
   "dictionary.words.placeholder": "Add a word",
+  "dictionary.words.add": "Word to add to your words",
   "dictionary.words.empty": "No words yet.",
   "dictionary.words.search": "Search your words",
   "dictionary.words.noMatches": "No matching words.",

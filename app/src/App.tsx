@@ -416,7 +416,7 @@ export default function App() {
           <button key={p.id} aria-current={page === p.id ? "page" : undefined} onClick={() => setPage(p.id)}>
             <NavIcon name={p.id} />
             {t(p.label)}
-            {p.id === "about" && pending && <span className="badge" aria-hidden="true" />}
+            {p.id === "about" && pending && <><span className="badge" aria-hidden="true" /><span className="sr-only">{t("nav.about.update")}</span></>}
           </button>
         ))}
         <div className="spacer" />
@@ -563,7 +563,7 @@ export default function App() {
             <div className="card">
               <Row stack label={t("apps.never")} hint={t("apps.never.hint")}>
                 <ChipList items={s.excludedApps} onChange={(v) => update({ excludedApps: v })}
-                  placeholder={t("apps.placeholder")} empty={t("apps.empty")} maxLength={LIMITS.app} normalise={(v) => v.trim().toLowerCase()}
+                  placeholder={t("apps.placeholder")} inputLabel={t("apps.add")} empty={t("apps.empty")} maxLength={LIMITS.app} normalise={(v) => v.trim().toLowerCase()}
                   validate={(v) => !/^[^<>:"/\\|?*]+\.exe$/.test(v) ? t("apps.invalid") : undefined} />
               </Row>
             </div>

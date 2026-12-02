@@ -48,7 +48,8 @@ export class DemoControl {
     const b = this.button;
     if (!b) return;
     b.dataset["state"] = stopped ? "paused" : "playing";
-    b.setAttribute("aria-label", stopped ? (this.ended ? "Play the animation again" : "Play animation") : "Pause animation");
+    const what = b.dataset["demoLabel"] ?? "animation";
+    b.setAttribute("aria-label", stopped ? (this.ended ? `Play the ${what} again` : `Play the ${what}`) : `Pause the ${what}`);
     b.innerHTML = stopped ? ICON_PLAY : ICON_PAUSE;
   }
 }
