@@ -1308,7 +1308,7 @@ pub fn run() {
             app.manage(Remote::new(
                 local_dir.clone(),
                 info.managed.disable_remote_config,
-                settings.channel.as_str(),
+                info.install_source.channel(settings.channel).as_str(),
                 app.package_info().version.clone(),
                 app.state::<net::Rollout>().bucket(&version),
             ));

@@ -4,6 +4,12 @@ import type { AppInfo, InstallSource, UpdateStatus } from "./types";
 /** Only the setup's copies download and install updates themselves (src-tauri/src/install.rs). */
 export const selfUpdates = (source: InstallSource): boolean => source === "installer";
 
+/**
+ * Copies that only ever get stable versions (InstallSource::channel in install.rs): betas ship
+ * only as the setup.exe, and package managers offer what they packaged.
+ */
+export const stableOnly = (source: InstallSource): boolean => source !== "installer" && source !== "portable";
+
 /** A machine policy means an organization deployed this copy (and its MSI updates). */
 export const orgManaged = (info: AppInfo | null): boolean =>
   info ? Object.values(info.managed).some(Boolean) : false;

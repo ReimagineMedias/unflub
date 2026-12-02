@@ -271,6 +271,8 @@ export const en = {
   "privacy.autoUpdate.portable": "This copy doesn't update itself. unflub tells you when a new version is out.",
   "privacy.channel": "Channel",
   "privacy.channel.hint": "Beta gets new versions first, with a few more rough edges.",
+  "privacy.channel.msi": "Stable only: betas come as a setup.exe, not an .msi.",
+  "privacy.channel.package": "Stable only: set by the tool that installed it.",
   "privacy.channel.stable": "Stable",
   "privacy.channel.beta": "Beta",
   "privacy.check": "The daily update check",

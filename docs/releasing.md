@@ -205,6 +205,8 @@ None are set today. Before adding them, see "Keep the signing keys out of the bu
   `app/src-tauri/src/install.rs`). MSI copies (the MSI writes `msi`,
   `app/src-tauri/windows/install-source.wxs`) link to the release's `.msi`, or say "Updated by
   your organization" under a machine policy: the per-user setup would install a second copy.
+  Those copies, except portable ones, stay on the stable channel (betas ship no MSI, and package
+  managers offer what they packaged; `InstallSource::channel`), with the Channel control locked.
   On those copies the Automatic updates switch is off and says who updates them, a critical
   update's banner shows that line and Details instead of Update now, and Later hides the notice.
 - The `DisableUpdates` machine policy (`HKLM\Software\Policies\RMGN\unflub`) turns all of this

@@ -14,6 +14,7 @@
 //! per-machine MSI install (it would install a second copy, #46), and a portable copy has no
 //! installer to run.
 
+use crate::settings::Channel;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -49,6 +50,18 @@ impl InstallSource {
     /// unflub may download and run its own installer.
     pub fn self_updates(self) -> bool {
         matches!(self, Self::Installer)
+    }
+
+    /// The release channel this copy follows. Betas ship only as the setup.exe (WiX can't put a
+    /// pre-release version in an MSI), and package managers offer what they packaged, so those
+    /// copies stay on stable whatever the setting says.
+    pub fn channel(self, chosen: Channel) -> Channel {
+        match self {
+            Self::Installer | Self::Portable => chosen,
+            Self::Msi | Self::Winget | Self::Chocolatey | Self::Scoop | Self::Store => {
+                Channel::Stable
+            }
+        }
     }
 
     /// Where this copy of unflub came from.
@@ -250,6 +263,18 @@ mod tests {
         let upper = [PathBuf::from(root.to_string_lossy().to_uppercase())];
         assert_eq!(detect_in(&dir, false, &upper), InstallSource::Msi);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn only_setup_and_portable_copies_follow_beta() {
+        use InstallSource::*;
+        for s in [Installer, Portable] {
+            assert_eq!(s.channel(Channel::Beta), Channel::Beta, "{s:?}");
+        }
+        for s in [Msi, Winget, Chocolatey, Scoop, Store] {
+            assert_eq!(s.channel(Channel::Beta), Channel::Stable, "{s:?}");
+            assert_eq!(s.channel(Channel::Stable), Channel::Stable, "{s:?}");
+        }
     }
 
     #[test]

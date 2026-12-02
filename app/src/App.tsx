@@ -568,7 +568,7 @@ export default function App() {
                     ) : source === "portable" ? (
                       <ExternalLink className="btn" href={`${LINKS.site}download/`}>{t("about.via.download")}</ExternalLink>
                     ) : source === "msi" && !orgManaged ? (
-                      <ExternalLink className="btn" href={`${LINKS.repo}/releases/tag/v${pending.version}`}>{t("about.via.msi.download")}</ExternalLink>
+                      <ExternalLink className="btn" href={`${LINKS.repo}/releases/latest`}>{t("about.via.msi.download")}</ExternalLink>
                     ) : null}
                     {/* Every copy can put the notice away, so the About badge goes too. */}
                     <button className="btn ghost" onClick={() => { setLaterFor(pending.version); reportUsage("update_dismissed"); }}>{t("about.later")}</button>

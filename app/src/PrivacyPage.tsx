@@ -4,7 +4,7 @@ import { ExternalLink, Row, Segmented, Switch } from "./components";
 import { t, type StringKey } from "./i18n";
 import { LINKS } from "./links";
 import type { AppInfo, Settings } from "./types";
-import { orgManaged, selfUpdates, updatedByKey } from "./updateSource";
+import { orgManaged, selfUpdates, stableOnly, updatedByKey } from "./updateSource";
 
 /** What a usage report holds, one plain line per group (the groups of the report's contract). */
 const SENT: [StringKey, StringKey][] = [
@@ -76,8 +76,10 @@ export function PrivacyPage({ settings: s, info, update }: {
           <Switch label={t("privacy.autoUpdate")} disabled={autoUpdateOff}
             checked={s.autoUpdate && !autoUpdateOff} onChange={(v) => update({ autoUpdate: v })} />
         </Row>
-        <Row label={t("privacy.channel")} hint={m?.disableUpdates ? t("privacy.managed") : t("privacy.channel.hint")}>
-          <Segmented label={t("privacy.channel")} disabled={m?.disableUpdates} value={s.channel} onChange={(v) => update({ channel: v })} options={[
+        <Row label={t("privacy.channel")} hint={m?.disableUpdates ? t("privacy.managed")
+          : source === "msi" ? t("privacy.channel.msi") : stableOnly(source) ? t("privacy.channel.package") : t("privacy.channel.hint")}>
+          <Segmented label={t("privacy.channel")} disabled={m?.disableUpdates || stableOnly(source)}
+            value={stableOnly(source) ? "stable" : s.channel} onChange={(v) => update({ channel: v })} options={[
             { value: "stable", label: t("privacy.channel.stable") }, { value: "beta", label: t("privacy.channel.beta") },
           ]} />
         </Row>

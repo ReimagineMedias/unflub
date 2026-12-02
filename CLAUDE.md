@@ -138,7 +138,8 @@ Repo is private until v0.1, then flipped public.
   The MSI writes `install-source` = `msi` (`windows/install-source.wxs`, file `install-source-msi` via
   `$(sys.SOURCEFILEDIR)`: Tauri compiles fragments in place); a Program Files copy without a marker or `uninstall.exe` is
   `msi` too. MSI copies never self-update (#46) and count as `installer` in the usage report (the contract has no `msi`).
-  Non-installer copies: Automatic updates switch off, critical banner without Update now (`app/src/updateSource.ts`).
+  Non-installer copies: Automatic updates switch off, critical banner without Update now (`app/src/updateSource.ts`);
+  MSI and package-manager copies read the stable manifest whatever the Channel setting (`InstallSource::channel`).
 - Privacy/network map is in `docs/architecture.md#network-and-privacy`. Usage stats (`usage.rs`) and crash reports
   (`crash.rs`, Sentry, inert without `SENTRY_DSN` at build time) default ON. The tour asks only about crash reports and
   shows the Terms line on its last step; usage stats are switched off only in Settings > Privacy. Tests pin the payload

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { criticalBanner, orgManaged, selfUpdates, updatedByKey, viaKey } from "./updateSource.ts";
+import { criticalBanner, orgManaged, selfUpdates, stableOnly, updatedByKey, viaKey } from "./updateSource.ts";
 
 const SOURCES = ["installer", "msi", "winget", "chocolatey", "scoop", "store", "portable"];
 const critical = (state) => ({ state, version: "0.2.0", notes: "", critical: true });
@@ -25,6 +25,10 @@ test("only the setup's copies update themselves, and every other copy says who d
   assert.equal(updatedByKey("winget", false), "privacy.autoUpdate.winget");
   assert.equal(updatedByKey("msi", true), "about.via.org");
   assert.equal(updatedByKey("portable", false), "privacy.autoUpdate.portable");
+});
+
+test("MSI and package-manager copies stay on stable, like install.rs", () => {
+  assert.deepEqual(SOURCES.filter((s) => !stableOnly(s)), ["installer", "portable"]);
 });
 
 test("any machine policy means an organization manages the copy", () => {
