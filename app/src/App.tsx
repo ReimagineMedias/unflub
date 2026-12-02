@@ -102,7 +102,7 @@ function Banners({ crash, onCrash, interference, update, autoUpdate, onInstall, 
             <CrashReportPreview label={t("banner.crash.details")} />
             <button className="btn" onClick={() => onCrash("send")}>{t("banner.crash.send")}</button>
             <button className="btn ghost" onClick={() => onCrash("dont-send")}>{t("banner.crash.dontSend")}</button>
-            <button className="btn ghost" onClick={() => onCrash("always-send")}>{t("banner.crash.always")}</button>
+            <button className="link" onClick={() => onCrash("always-send")}>{t("banner.crash.always")}</button>
           </div>
         </div>
       )}
