@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+/** Declarations of every rule whose selector list names `selector`, later rules winning. */
+function declarations(selector) {
+  const found = {};
+  for (const [, selectors, body] of css.matchAll(/([^{}]+){([^{}]*)}/g)) {
+    if (!selectors.split(",").map((s) => s.trim()).includes(selector)) continue;
+    for (const declaration of body.split(";")) {
+      const at = declaration.indexOf(":");
+      if (at > 0) found[declaration.slice(0, at).trim()] = declaration.slice(at + 1).trim();
+    }
+  }
+  return found;
+}
+
+// #201: `.sr-only` is absolutely positioned. Without a positioned scroll container it lands below
+// the page and the whole window scrolls, cutting off the sidebar.
+test("only main scrolls, and it holds absolutely positioned content", () => {
+  assert.equal(declarations("html").overflow, "hidden");
+  assert.equal(declarations("body").overflow, "hidden");
+  const main = declarations("main");
+  assert.equal(main.position, "relative");
+  assert.equal(main["overflow-y"], "auto");
+  assert.equal(declarations(".sr-only").position, "absolute");
+});
