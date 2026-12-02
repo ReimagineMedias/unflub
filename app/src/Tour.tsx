@@ -3,7 +3,7 @@ import { reportUsage, tourKey, tourReset } from "./api";
 import { AppIcon, Disclosure, ExternalLink, Row, Switch, SuccessNote } from "./components";
 import { t } from "./i18n";
 import { LINKS } from "./links";
-import { practiceCommit, practiceInput, practiceText } from "./tourInput";
+import { CompositionGate, dropCommitted, practiceCommit, practiceInput, practiceText } from "./tourInput";
 import type { AppInfo, Settings, TourAction } from "./types";
 
 /** `asking`: a first Backspace is held and the pill asks "Undo?" until the next key. */
@@ -22,8 +22,10 @@ function PracticeBox({ onAction }: { onAction: (a: TourAction) => void }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const hide = useRef<number | undefined>(undefined);
   // While an IME composes, the box shows what the browser has; `keep` lets one edit through.
-  const composing = useRef(false);
+  const [gate] = useState(() => new CompositionGate());
   const keep = useRef(false);
+  // Compositions committed at the end of the box whose keys the engine hasn't answered yet.
+  const committed = useRef<string[]>([]);
   const onBeforeInput = useRef<(e: InputEvent) => void>(() => {});
 
   useEffect(() => {
@@ -45,7 +47,7 @@ function PracticeBox({ onAction }: { onAction: (a: TourAction) => void }) {
   // break a composition, so wait for that to end.
   useEffect(() => {
     const el = box.current;
-    if (el && !composing.current) el.selectionStart = el.selectionEnd = el.value.length;
+    if (el && !gate.composing) el.selectionStart = el.selectionEnd = el.value.length;
   }, [text]);
 
   const dropLast = (s: string) => Array.from(s).slice(0, -1).join("");
@@ -75,10 +77,10 @@ function PracticeBox({ onAction }: { onAction: (a: TourAction) => void }) {
   };
 
   /**
-   * Sends keys to the engine in order, then applies every answer at once. `strip` is text the box
-   * already shows (a finished composition) that these keys type again.
+   * Sends keys to the engine in order, then applies every answer at once. Answers wait out a
+   * composition and go before any text one committed, which its own keys then type again.
    */
-  const send = (keys: { sent: string; key: string | null }[], strip = "") => {
+  const send = (keys: { sent: string; key: string | null }[]) => {
     queue.current = queue.current.then(async () => {
       const steps: [string, TourAction][] = [];
       let failed = false;
@@ -104,7 +106,9 @@ function PracticeBox({ onAction }: { onAction: (a: TourAction) => void }) {
         // A release comes first even for keys the box doesn't type (arrows).
         for (const a of actions) if (key || a.kind !== "pass") steps.push([key ?? "", a]);
       }
-      if (strip) setText((s) => (s.endsWith(strip) ? s.slice(0, -strip.length) : s));
+      await gate.pass();
+      const cuts = committed.current.splice(0);
+      if (cuts.length) setText((s) => dropCommitted(s, cuts));
       for (const [key, a] of steps) apply(key, a);
     });
   };
@@ -120,7 +124,7 @@ function PracticeBox({ onAction }: { onAction: (a: TourAction) => void }) {
   // Text no keydown took: AltGr characters, voice typing, touch keyboards.
   onBeforeInput.current = (e) => {
     keep.current = false;
-    if (composing.current) return;
+    if (gate.composing) return;
     const keys = practiceText(e);
     if (keys === "keep") {
       keep.current = true;
@@ -132,11 +136,14 @@ function PracticeBox({ onAction }: { onAction: (a: TourAction) => void }) {
   };
 
   const onCompositionEnd = (e: CompositionEvent<HTMLTextAreaElement>) => {
-    composing.current = false;
     const el = e.currentTarget;
     const commit = practiceCommit(el.value, el.selectionEnd, e.data);
     if (commit === "keep") send([{ sent: "Reset", key: null }]);
-    else if (commit) send(commit.keys.map((k) => ({ sent: k, key: k })), commit.strip);
+    else if (commit) {
+      committed.current.push(commit.strip);
+      send(commit.keys.map((k) => ({ sent: k, key: k })));
+    }
+    gate.end();
   };
 
   return (
@@ -155,10 +162,10 @@ function PracticeBox({ onAction }: { onAction: (a: TourAction) => void }) {
       <textarea ref={box} value={text} onKeyDown={onKeyDown} onPaste={(e) => e.preventDefault()}
         onChange={(e) => {
           // Anything else the box didn't predict is put back.
-          if (composing.current || keep.current) setText(e.currentTarget.value);
+          if (gate.composing || keep.current) setText(e.currentTarget.value);
           keep.current = false;
         }}
-        onCompositionStart={() => { composing.current = true; }} onCompositionEnd={onCompositionEnd}
+        onCompositionStart={() => gate.start()} onCompositionEnd={onCompositionEnd}
         onDrop={(e) => e.preventDefault()} placeholder={t("tour.box.placeholder")} aria-label={t("tour.box")}
         spellCheck={false} autoCorrect="off" autoCapitalize="off" rows={3} />
     </div>

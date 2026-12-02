@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { practiceCommit, practiceInput, practiceText } from "./tourInput.ts";
+import { CompositionGate, dropCommitted, practiceCommit, practiceInput, practiceText } from "./tourInput.ts";
 
 test("a repeated Backspace releases the hold and deletes, while a fresh press can undo", () => {
   assert.deepEqual(practiceInput({ key: "Backspace", repeat: true }), {
@@ -34,6 +34,11 @@ test("AltGr characters are left to the browser and its modifiers alone change no
   // Pressing AltGr reports Control then AltGraph; neither may reset the word being typed.
   assert.equal(practiceInput({ key: "Control", ctrlKey: true }), null);
   assert.equal(practiceInput({ key: "AltGraph", ctrlKey: true, altKey: true }), null);
+  // An AltGr dead key (Ctrl+Alt, or AltGraph alone as some browsers report it) types nothing yet.
+  assert.equal(practiceInput({ key: "Dead", ctrlKey: true, altKey: true }), null);
+  assert.equal(practiceInput({ key: "Dead", getModifierState: (m) => m === "AltGraph" }), null);
+  assert.equal(practiceInput({ key: "é", getModifierState: (m) => m === "AltGraph" }), null);
+  assert.equal(practiceInput({ key: "a", getModifierState: () => false }).sent, "a");
   // Ctrl+Alt with a key that types nothing is still a shortcut.
   assert.equal(practiceInput({ key: "Backspace", ctrlKey: true, altKey: true }).sent, "Reset");
   assert.equal(practiceInput({ key: "q", ctrlKey: true, altKey: true, metaKey: true }).sent, "Reset");
@@ -69,4 +74,23 @@ test("an IME composition is never fought, and its result is checked when it land
   assert.equal(practiceCommit("abc", 3, "x"), "keep");
   // Cancelled: nothing landed.
   assert.equal(practiceCommit("abc", 3, ""), null);
+});
+
+test("engine answers wait out a composition and go before what it committed (#92)", async () => {
+  const gate = new CompositionGate();
+  const order = [];
+  await gate.pass();
+  gate.start();
+  const held = gate.pass().then(() => order.push("answer"));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(order, [], "nothing applies while composing");
+  order.push("end");
+  gate.end();
+  await held;
+  assert.deepEqual(order, ["end", "answer"]);
+  // The answer for "b" goes before the committed "に", which its own keys type again.
+  assert.equal(dropCommitted("aに", ["に"]), "a");
+  assert.equal(dropCommitted("a日本語", ["日本", "語"]), "a");
+  assert.equal(dropCommitted("abc", []), "abc");
+  assert.equal(dropCommitted("abc", ["x"]), "abc");
 });
