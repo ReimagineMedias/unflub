@@ -52,6 +52,8 @@ if (app) {
   segmented(app.querySelector("[data-engine]"), (_v, b) => {
     if (hint) hint.textContent = b.dataset["hint"] ?? "";
   });
+  segmented(app.querySelector("[data-undo-mode]"), () => undefined);
+  segmented(app.querySelector("[data-learn]"), () => undefined);
 
   const range = app.querySelector<HTMLInputElement>("[data-confidence]");
   const out = range?.nextElementSibling;

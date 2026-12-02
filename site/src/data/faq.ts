@@ -6,7 +6,7 @@ const [decide, memory] = PERFORMANCE.stats;
 export const FAQ: { q: string; a: string }[] = [
   {
     q: "What if it changes a word I meant to type?",
-    a: "Press Backspace right after the fix. Your word comes back, and unflub stops fixing that word. It goes into Your words in Settings, so you can take it out later.",
+    a: "Press Backspace twice right after a fix and your word comes back. Undo the same fix twice and unflub stops making it: the word goes into Your words in Settings, so you can take it out later.",
   },
   {
     q: "Can it see my passwords?",

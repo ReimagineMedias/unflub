@@ -280,3 +280,22 @@ test("privacy copy matches what the app sends", () => {
   const privacy = pages.get("/privacy/").querySelector("main")?.text ?? "";
   assert.match(privacy, /Nothing you type leaves your computer/);
 });
+
+/** A page's visible text without the settings demo, whose buttons copy the app's option labels word for word. */
+function proseOf(doc) {
+  const body = doc.querySelector("body");
+  let text = body?.text ?? "";
+  for (const demo of body?.querySelectorAll("[data-settings]") ?? []) text = text.replace(demo.text, "");
+  return text.replace(/\s+/g, " ");
+}
+
+test("undo copy matches the app: Backspace twice, and learning after the same fix is undone twice", () => {
+  // The app's defaults since settings schema v2: undoMode "twice", learnAfterUndos 2.
+  const readme = readFileSync(new URL("../../README.md", import.meta.url), "utf8").replace(/\s+/g, " ");
+  for (const [where, text] of [...[...pages].map(([path, doc]) => [path, proseOf(doc)]), ["README.md", readme]]) {
+    assert.doesNotMatch(text, /Backspace once/i, `${where} promises a single Backspace undo`);
+    assert.doesNotMatch(text, /Backspace (right after|straight away|right away)/i, `${where} implies one Backspace undoes`);
+  }
+  assert.match(proseOf(pages.get("/")), /Press Backspace twice right after it and your word comes back\. Undo the same fix twice/);
+  assert.match(readme, /Press Backspace twice right after a fix and your word comes back\. Undo the same fix twice/);
+});
