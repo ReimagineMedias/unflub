@@ -34,3 +34,11 @@ test("native controls follow the light or dark mode", () => {
   assert.equal(declarations('[data-mode="dark"] body')["color-scheme"], "dark");
   assert.ok(declarations("main")["scrollbar-color"], "main has a themed scrollbar");
 });
+
+// #203: at 680x520 a fixed-width slider squeezed hints to one word per line, and tags split.
+test("row labels keep room beside sliders, and tags stay on one line", () => {
+  assert.notEqual(declarations(".row .label")["min-width"] ?? "0", "0");
+  assert.equal(declarations(".slider")["min-width"] === "240px", false);
+  assert.equal(declarations(".tag")["white-space"], "nowrap");
+  assert.equal(declarations(".btn")["white-space"], "nowrap");
+});

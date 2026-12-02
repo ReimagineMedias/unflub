@@ -108,7 +108,8 @@ main > p.lead { margin: 0 0 22px; color: var(--muted); max-width: 60ch; }
 .card { background: var(--surface); border-radius: var(--radius); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 14px 18px; min-height: 60px; }
 .row + .row { border-top: 1px solid var(--line); }
-.row .label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* The label keeps room for its hint; a slider or a wide segment beside it gives way. */
+.row .label { display: flex; flex-direction: column; gap: 2px; flex: 1 1 0; min-width: min(12em, 50%); }
 .row .label span { font-weight: 600; }
 .row .label small { color: var(--muted); font-size: 12.5px; user-select: text; }
 .row.stack { flex-direction: column; align-items: stretch; gap: 12px; }
@@ -128,12 +129,12 @@ main > p.lead { margin: 0 0 22px; color: var(--muted); max-width: 60ch; }
 
 .seg-group { min-width: 0; }
 .seg-tips { display: grid; width: 0; min-width: 100%; max-width: 46ch; margin-top: 6px; color: var(--muted); font-size: 12.5px; }
-.seg-tips small { grid-area: 1 / 1; visibility: hidden; }
+.seg-tips small { grid-area: 1 / 1; visibility: hidden; font-size: inherit; }
 .seg-tips small.on { visibility: visible; }
 
-.slider { display: flex; align-items: center; gap: 12px; min-width: 240px; }
-.slider input { flex: 1; height: 24px; margin: 0; accent-color: var(--accent); }
-.slider output { font: 12px var(--mono); color: var(--muted); min-width: 52px; text-align: right; }
+.slider { display: flex; align-items: center; gap: 12px; flex: 0 1 240px; min-width: 9rem; }
+.slider input { flex: 1; min-width: 0; height: 24px; margin: 0; accent-color: var(--accent); }
+.slider output { font: 12px var(--mono); color: var(--muted); min-width: 9ch; text-align: right; }
 
 .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .theme-card { border: 0; padding: 0; border-radius: 12px; cursor: pointer; text-align: left; background: var(--surface); box-shadow: 0 0 0 1px var(--line); overflow: hidden; transition: box-shadow 0.15s, transform 0.15s var(--ease); }
@@ -154,7 +155,7 @@ main > p.lead { margin: 0 0 22px; color: var(--muted); max-width: 60ch; }
 .chip-hint { display: block; margin-top: 6px; }
 .add input, .rule input { flex: 1; min-width: 0; padding: 8px 12px; border-radius: 9px; border: 0; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); user-select: text; }
 .add input:focus, .rule input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--focus, var(--accent)); }
-.btn { border: 0; padding: 8px 14px; border-radius: 9px; cursor: pointer; background: var(--accent); color: var(--accent-ink); font-weight: 600; transition: filter 0.15s; }
+.btn { border: 0; padding: 8px 14px; border-radius: 9px; cursor: pointer; white-space: nowrap; background: var(--accent); color: var(--accent-ink); font-weight: 600; transition: filter 0.15s; }
 .btn:hover { filter: brightness(1.06); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 .btn.ghost { background: none; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
@@ -208,7 +209,7 @@ button.link { border: 0; padding: 0; background: none; color: var(--link, var(--
 
 /* Updates on the About page */
 .update-row { align-items: flex-start; }
-.tag { margin-left: 8px; padding: 1px 7px; border-radius: 999px; font: 600 11px/1.6 var(--font); font-style: normal; background: var(--accent); color: var(--accent-ink); vertical-align: 1px; }
+.tag { margin-left: 8px; padding: 1px 7px; white-space: nowrap; border-radius: 999px; font: 600 11px/1.6 var(--font); font-style: normal; background: var(--accent); color: var(--accent-ink); vertical-align: 1px; }
 .notes-title { margin-top: 8px; font-weight: 600; color: var(--ink) !important; }
 .notes {
   font-size: 12.5px; line-height: 1.5; color: var(--muted); max-height: min(45vh, 20rem);
@@ -290,6 +291,12 @@ button.link { border: 0; padding: 0; background: none; color: var(--link, var(--
 .tour-terms .quiet { margin-left: 10px; color: var(--muted); text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent); }
 .note { margin: 10px 2px 0; color: var(--muted); font-size: 12.5px; max-width: 70ch; }
 .switch:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* At the smallest window (680 px) the page gets a little more width, so six-option segments fit on one line. */
+@media (max-width: 760px) {
+  main { padding-inline: 24px; }
+  .seg button { padding-inline: 7px; }
+}
 
 @media (forced-colors: active) {
   .switch, .switch[aria-checked="true"] {

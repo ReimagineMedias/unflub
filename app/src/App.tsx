@@ -53,11 +53,12 @@ const initialPage = (): Page => {
   return isPage(p) ? p : "general";
 };
 
-/** The three modes on the main row; the single-engine ones live under Advanced. */
-const MAIN_MODES: { value: EngineMode; label: StringKey; hint: StringKey; tip: StringKey }[] = [
-  { value: "both", label: "correction.engine.careful", hint: "correction.engine.careful.hint", tip: "correction.engine.careful.tip" },
-  { value: "balanced", label: "correction.engine.balanced", hint: "correction.engine.balanced.hint", tip: "correction.engine.balanced.tip" },
-  { value: "aggressive", label: "correction.engine.phone", hint: "correction.engine.phone.hint", tip: "correction.engine.phone.tip" },
+/** The three modes on the main row; the single-engine ones live under Advanced. The selected
+ * mode's tip shows under the buttons. */
+const MAIN_MODES: { value: EngineMode; label: StringKey; tip: StringKey }[] = [
+  { value: "both", label: "correction.engine.careful", tip: "correction.engine.careful.tip" },
+  { value: "balanced", label: "correction.engine.balanced", tip: "correction.engine.balanced.tip" },
+  { value: "aggressive", label: "correction.engine.phone", tip: "correction.engine.phone.tip" },
 ];
 
 function useResolvedMode(appearance: Settings["appearance"] | undefined) {
@@ -401,9 +402,7 @@ export default function App() {
             <h1>{t("correction.title")}</h1>
             <p className="lead">{t("correction.lead")}</p>
             <div className="card">
-              <Row stack label={t("correction.engine")} hint={
-                mainMode ? t(mainMode.hint, { system: systemName }) : t("correction.engine.custom")
-              }>
+              <Row stack label={t("correction.engine")} hint={mainMode ? undefined : t("correction.engine.custom")}>
                 <Segmented label={t("correction.engine")} value={s.mode} onChange={(v) => update({ mode: v })}
                   options={MAIN_MODES.map((m) => ({ value: m.value, label: t(m.label), title: t(m.tip, { system: systemName }) }))} />
               </Row>
