@@ -165,9 +165,11 @@ const mockStats: StatsView = {
   daysCounted: 30,
 };
 
-/** The local Stats page. Never sent anywhere. */
+/** The local Stats page. Never sent anywhere. Preview a failed load with `?statsError`. */
 export async function statsView(): Promise<StatsView> {
-  return inTauri ? invoke<StatsView>("stats_view") : structuredClone(mockStats);
+  if (inTauri) return invoke<StatsView>("stats_view");
+  if (query().has("statsError")) throw new Error("stats.json could not be read");
+  return structuredClone(mockStats);
 }
 
 export async function clearStats(): Promise<StatsView> {

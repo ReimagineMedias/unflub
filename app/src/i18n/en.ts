@@ -249,6 +249,7 @@ export const en = {
   "stats.clear.confirm": "Click again to clear",
   "stats.clear.status": "Press the button again to clear all history.",
   "stats.none": "n/a",
+  "stats.error": "Couldn't load your stats. Trying again…",
 
   // Privacy
   "privacy.title": "Privacy",
