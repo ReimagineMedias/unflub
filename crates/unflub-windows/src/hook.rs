@@ -79,7 +79,7 @@ use crate::policy::{
 };
 use crate::pump::{PumpAck, PumpHealth, PumpProbe};
 use crate::stats::{LatencyHistogram, MinuteMarks, UsageCounters};
-use crate::translate::{KeyTranslator, Modifiers, RawKey, Typed};
+use crate::translate::{KeyTranslator, Modifiers, RawKey, Translated, Typed};
 use crate::Corrector;
 
 /// `ToUnicodeEx` flag: don't change keyboard state (Windows 10 1607+). Without it, translating
@@ -1511,9 +1511,14 @@ impl State {
             down: true,
             foreign_injected: ev.foreign,
         };
-        let key = self.translator.translate(raw, mods, || {
+        let translated = self.translator.translate(raw, mods, || {
             to_unicode(raw.vk, raw.scan, &key_state, layout)
         });
+        let (key, second, after_dead_key) = match translated {
+            None => (None, None, false),
+            Some(Translated::Key(key)) => (Some(key), None, false),
+            Some(Translated::Composed(first, second)) => (Some(first), second, true),
+        };
         let swallow = match key {
             Some(key) => {
                 let ime = is_ime_language((layout.0 as usize & 0xFFFF) as u16);
@@ -1521,7 +1526,23 @@ impl State {
                     self.corrector.set_adjacency(keyboard_adjacency(layout));
                     self.rank_layout = Some(layout);
                 }
-                self.handle_key(key, ev, mods, repeat, replayed, ime, start)
+                // A dead key that didn't compose types two characters (`'t`): the engine gets
+                // both. Neither may swallow the key (`after_dead_key` vetoes any fix).
+                let mut swallow =
+                    self.handle_key(key, ev, mods, repeat, replayed, ime, start, after_dead_key);
+                if let Some(second) = second {
+                    swallow |= self.handle_key(
+                        second,
+                        ev,
+                        mods,
+                        repeat,
+                        replayed,
+                        ime,
+                        start,
+                        after_dead_key,
+                    );
+                }
+                swallow
             }
             None => false,
         };
@@ -1543,6 +1564,7 @@ impl State {
         replayed: bool,
         ime: bool,
         start: Instant,
+        after_dead_key: bool,
     ) -> bool {
         if self.pipeline.degraded() {
             // Nothing is injected while our input doesn't come back (the corrector was reset
@@ -1607,7 +1629,7 @@ impl State {
                 return self.hold_backspace(r, key, ev, mods, repeat, replayed)
             }
         };
-        if let Some(reason) = injection_veto(key, mods, repeat, self.dry_run) {
+        if let Some(reason) = injection_veto(key, mods, repeat, self.dry_run, after_dead_key) {
             return self.skip(replacement, reason);
         }
         let strokes = if undo {
@@ -1769,7 +1791,8 @@ impl State {
             }
             return false;
         }
-        if let Some(reason) = injection_veto(key, mods, repeat, self.dry_run) {
+        // Backspace after a dead key is a reset, never composed: `after_dead_key` is false.
+        if let Some(reason) = injection_veto(key, mods, repeat, self.dry_run, false) {
             self.corrector.end_undo_window();
             return self.skip(replacement, reason);
         }
