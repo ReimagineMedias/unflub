@@ -10,3 +10,6 @@ export function powerState({ enabled, paused, interference }: {
   if (!enabled || paused) return "paused";
   return interference ? "self-paused" : "on";
 }
+
+/** Paused by itself is still the user's "on": the switch shows on, and a click turns it off (#207). */
+export const switchedOn = (state: PowerState): boolean => state !== "paused";

@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 import { openExternal } from "./api";
 import { t } from "./i18n";
 import type { ExternalUrl } from "./links";
-import type { PowerState } from "./powerState";
+import { switchedOn, type PowerState } from "./powerState";
 import { isRuleTarget } from "./dictionary";
 import { LIMITS } from "./types";
 
@@ -51,12 +51,13 @@ export function SuccessNote({ children }: { children: ReactNode }) {
   );
 }
 
-export function Row({ label, hint, children, stack }: { label: ReactNode; hint?: ReactNode; children: ReactNode; stack?: boolean }) {
+/** `hintId`: the hint's id, for the control's aria-describedby. */
+export function Row({ label, hint, hintId, children, stack }: { label: ReactNode; hint?: ReactNode; hintId?: string; children: ReactNode; stack?: boolean }) {
   return (
     <div className={stack ? "row stack" : "row"}>
       <div className="label">
         <span>{label}</span>
-        {hint && <small>{hint}</small>}
+        {hint && <small id={hintId}>{hint}</small>}
       </div>
       {children}
     </div>
@@ -95,22 +96,24 @@ export function Sparkline({ values, label }: { values: number[]; label: string }
   );
 }
 
-export function Switch({ checked, onChange, label, disabled }: {
+export function Switch({ checked, onChange, label, disabled, describedBy }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label: string;
   disabled?: boolean;
+  describedBy?: string;
 }) {
   return (
-    <button className="switch" role="switch" aria-checked={checked} aria-label={label} disabled={disabled}
+    <button className="switch" role="switch" aria-checked={checked} aria-label={label} aria-describedby={describedBy} disabled={disabled}
       onClick={() => onChange(!checked)} />
   );
 }
 
 /** The sidebar's on/off switch for autocorrect: the unflub mark, a label and a knob. Paused by
- * itself, the switch stays on (it's the user's choice) but looks paused, like the tray icon. */
+ * itself, the switch stays on (it's the user's choice, and a click turns it off); only the label
+ * says so. */
 export function PowerSwitch({ state, onChange }: { state: PowerState; onChange: (v: boolean) => void }) {
-  const checked = state !== "paused";
+  const checked = switchedOn(state);
   const selfPaused = state === "self-paused";
   return (
     <button className={selfPaused ? "power self-paused" : "power"} role="switch" aria-checked={checked}
