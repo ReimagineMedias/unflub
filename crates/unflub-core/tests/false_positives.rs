@@ -126,6 +126,14 @@ fn names_after_titles_and_abbreviations_stay() {
     // A real sentence end still lets a capitalised typo be fixed.
     let mut t = Typist::bundled();
     assert_eq!(t.type_str("I asked. Teh end "), "I asked. The end ");
+    // Abbreviations that often end a sentence still end it.
+    for (typed, fixed) in [
+        ("took 10 ms. Teh end ", "took 10 ms. The end "),
+        ("pens, paper, etc. Teh end ", "pens, paper, etc. The end "),
+    ] {
+        let mut t = Typist::bundled();
+        assert_eq!(t.type_str(typed), fixed);
+    }
 }
 
 /// #35: at a sentence start a capitalised unknown word gets a small head start, enough for a

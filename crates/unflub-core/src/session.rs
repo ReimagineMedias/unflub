@@ -23,10 +23,10 @@ fn is_code_punct(c: char) -> bool {
 }
 
 /// Abbreviations whose `.` doesn't end a sentence (`Mr. Folake`, `e.g. Emine`): lowercase,
-/// without the last `.`. `no.` and `etc.` often do end one; `etc.` is left in, since a name or
-/// brand after it is likelier than a typo that needs the sentence-start rule.
+/// without the last `.`. Ones that often end a sentence stay out: `ms` (`took 10 ms.`), `st`,
+/// `jr`, `etc`, `no`.
 const ABBREVIATIONS: &[&str] = &[
-    "approx", "dr", "e.g", "etc", "i.e", "jr", "mr", "mrs", "ms", "prof", "sr", "st", "vs",
+    "approx", "dr", "e.g", "i.e", "mr", "mrs", "prof", "sr", "vs",
 ];
 /// Longest entry in [`ABBREVIATIONS`].
 const MAX_ABBREVIATION: usize = 6;
@@ -332,11 +332,9 @@ mod tests {
             "thanks Mr. Folake",
             "Mrs. Jenkinson",
             "ask Dr. Okafor",
-            "MS. Emine",
-            "on St. Laurent",
+            "MR. Emine",
             "a brand, e.g. Lyft",
             "(i.e. Teh",
-            "pens, paper, etc. Rexall",
             "Ali vs. Frazier",
         ] {
             assert!(!session(text).current().unwrap().sentence_start, "{text}");
@@ -347,6 +345,10 @@ mod tests {
             "a mister. Teh",
             "so... Teh",
             "ok.. Teh",
+            "took 10 ms. Teh",
+            "on Main St. Teh",
+            "pens, paper, etc. Teh",
+            "Bob Jr. Teh",
         ] {
             assert!(session(text).current().unwrap().sentence_start, "{text}");
         }
