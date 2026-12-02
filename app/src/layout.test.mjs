@@ -27,3 +27,10 @@ test("only main scrolls, and it holds absolutely positioned content", () => {
   assert.equal(main["overflow-y"], "auto");
   assert.equal(declarations(".sr-only").position, "absolute");
 });
+
+// #202: without a color-scheme, dark themes keep light scrollbars, slider tracks and file inputs.
+test("native controls follow the light or dark mode", () => {
+  assert.equal(declarations('[data-mode="light"] body')["color-scheme"], "light");
+  assert.equal(declarations('[data-mode="dark"] body')["color-scheme"], "dark");
+  assert.ok(declarations("main")["scrollbar-color"], "main has a themed scrollbar");
+});
