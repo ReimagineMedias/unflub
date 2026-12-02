@@ -48,3 +48,9 @@ test("a banner's message takes its own line when the buttons don't fit", () => {
   assert.equal(declarations(".banner")["flex-wrap"], "wrap");
   assert.match(declarations(".banner > span").flex ?? "", /^1 1 /);
 });
+
+// #210: shortcut rows share one grid, so the inputs line up above the Add button.
+test("shortcut rows share the list's columns", () => {
+  assert.equal(declarations(".rules")["grid-template-columns"], "1fr 18px 1.6fr auto");
+  assert.equal(declarations(".rule")["grid-template-columns"], "subgrid");
+});
