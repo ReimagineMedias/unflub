@@ -318,3 +318,11 @@ test("update check copy matches the app: at every start and daily, whatever Auto
   const architecture = readFileSync(new URL("../../docs/architecture.md", import.meta.url), "utf8").replace(/\s+/g, " ");
   assert.doesNotMatch(architecture, /the only thing unflub posts is usage stats/, "architecture.md forgets crash reports");
 });
+
+test("the privacy page says the Stats page keeps the words unflub fixed", () => {
+  // stats_keep_words is on by default: stats.json holds the fixed words (#70).
+  for (const [path, doc] of pages) {
+    assert.doesNotMatch(proseOf(doc), /never writes what you type to disk/i, `${path} says nothing typed is written to disk`);
+  }
+  assert.match(proseOf(pages.get("/privacy/")), /Your Stats page keeps the words unflub fixed\. They stay on this computer\./);
+});
