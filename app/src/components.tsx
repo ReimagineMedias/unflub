@@ -3,7 +3,7 @@ import { openExternal } from "./api";
 import { t } from "./i18n";
 import type { ExternalUrl } from "./links";
 import { switchedOn, type PowerState } from "./powerState";
-import { isRuleTarget } from "./dictionary";
+import { isTypedRuleTarget } from "./dictionary";
 import { LIMITS } from "./types";
 
 export function Logo({ className }: { className?: string }) {
@@ -273,7 +273,7 @@ function RuleTarget({ value, onType, onCommit }: { value: string; onType: (typed
       onChange={(e) => {
         const typed = e.currentTarget.value;
         setDraft({ from: value, typed });
-        if (isRuleTarget(typed)) onType(typed);
+        if (isTypedRuleTarget(typed)) onType(typed);
       }}
       onBlur={() => {
         setDraft(null);

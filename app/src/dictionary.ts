@@ -9,13 +9,19 @@ export const isDictionaryToken = (value: unknown): value is string => typeof val
   && value.length > 0 && Array.from(value).length <= LIMITS.word
   && !/[\p{White_Space}\p{Cc}\p{Cs}]/u.test(value);
 
-/** `fits` in settings.rs: not blank, at most `max` characters, no control characters but `allow`. */
+/** `fits` in settings.rs: 1 to `max` characters, no control characters but `allow`. Whitespace
+ * alone fits. */
 const fits = (value: unknown, max: number, allow = ""): value is string => typeof value === "string"
-  && /[^\p{White_Space}]/u.test(value) && Array.from(value).length <= max
+  && value.length > 0 && Array.from(value).length <= max
   && !Array.from(value).some((c) => /[\p{Cc}\p{Cs}]/u.test(c) && !allow.includes(c));
 
-/** What a shortcut becomes, as the app accepts it: never blank (#213). New lines and tabs are fine. */
+/** What a shortcut becomes, as the app accepts it: never empty (#213), but a new line or a
+ * no-break space alone is fine. */
 export const isRuleTarget = (value: unknown): value is string => fits(value, LIMITS.replacement, "\n\t");
+
+/** Typed into a shortcut's "Becomes" field: saved only with something besides whitespace in it, so
+ * clearing the field to retype doesn't save a blank (#213). */
+export const isTypedRuleTarget = (typed: string): boolean => isRuleTarget(typed) && trimWord(typed) !== "";
 
 /** The shortcuts the app saves (`sanitised` in settings.rs); it refuses a change to anything else. */
 export const rulesFit = (rules: [string, string][]): boolean => rules.length <= LIMITS.rules

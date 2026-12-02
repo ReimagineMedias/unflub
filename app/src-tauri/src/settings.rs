@@ -220,10 +220,10 @@ pub const MAX_PERSONAL_WORDS: usize = 5000;
 pub const MAX_USER_RULES: usize = 1000;
 pub const MAX_EXCLUDED_APPS: usize = 500;
 
-/// `text` is 1 to `max` characters, not only whitespace, with no control characters (`allow`
-/// excepted).
+/// `text` is 1 to `max` characters with no control characters (`allow` excepted). Whitespace
+/// alone fits: a shortcut may become a new line or a no-break space.
 pub(crate) fn fits(text: &str, max: usize, allow: &[char]) -> bool {
-    !text.trim().is_empty()
+    !text.is_empty()
         && text.chars().count() <= max
         && !text.chars().any(|c| c.is_control() && !allow.contains(&c))
 }
@@ -1055,16 +1055,6 @@ mod tests {
             ("personalWords", serde_json::json!(["two words"]), "invalid"),
             ("userRules", serde_json::json!([["omw", ""]]), "invalid"),
             (
-                "userRules",
-                serde_json::json!([["omw", " \n\t "]]),
-                "invalid",
-            ),
-            (
-                "userRules",
-                serde_json::json!([["   ", "on my way"]]),
-                "invalid",
-            ),
-            (
                 "excludedApps",
                 serde_json::json!(["C:\\bad.exe"]),
                 "invalid",
@@ -1312,16 +1302,20 @@ mod tests {
                 ("omw".into(), "on my way".into()),
                 ("addr".into(), "1 Main St\nOttawa".into()),
                 ("big".into(), "y".repeat(MAX_REPLACEMENT_CHARS + 1)),
-                ("blank".into(), " \n ".into()),
+                ("empty".into(), "".into()),
+                // Whitespace alone is a real replacement, never dropped.
+                ("nl".into(), "\n".into()),
+                ("nbsp".into(), "\u{a0}".into()),
             ],
             ..Settings::default()
         }
         .sanitised();
         assert_eq!(s.personal_words, ["rmgn"], "a 5 MB word is dropped");
+        let kept: Vec<_> = s.user_rules.iter().map(|(from, _)| from.as_str()).collect();
         assert_eq!(
-            s.user_rules.len(),
-            2,
-            "too long and blank targets are dropped"
+            kept,
+            ["omw", "addr", "nl", "nbsp"],
+            "too long and empty are dropped"
         );
     }
 
