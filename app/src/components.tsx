@@ -291,7 +291,7 @@ export function RuleList({ rules, onChange, onCommit }: {
         <input value={from} onChange={(e) => setFrom(e.target.value)} placeholder={t("dictionary.shortcuts.fromPlaceholder")} aria-label={t("dictionary.shortcuts.newTyped")} maxLength={LIMITS.word} spellCheck={false} />
         <span className="arrow">→</span>
         <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder={t("dictionary.shortcuts.toPlaceholder")} aria-label={t("dictionary.shortcuts.newBecomes")} maxLength={LIMITS.replacement} spellCheck={false} />
-        <button className="icon-btn" type="submit" aria-label={t("dictionary.shortcuts.add")}>+</button>
+        <button className="btn" type="submit" aria-label={t("dictionary.shortcuts.add")} disabled={!from.trim() || !target.trim()}>{t("common.add")}</button>
       </form>
     </div>
   );
