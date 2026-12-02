@@ -122,9 +122,10 @@ export function PowerSwitch({ checked, onChange }: { checked: boolean; onChange:
 
 /**
  * `title` on an option is its tooltip: the technical detail behind a plain label. The focused
- * option's title is also shown under the group and set as its description, so keyboard, touch and
- * screen reader users get it too. Every title shares one grid cell, so the group always reserves the
- * tallest one's height and nothing below moves while tabbing.
+ * option's title (the selected one's when none has focus) is also shown under the group, and the
+ * focused one is set as its description, so keyboard, touch and screen reader users get it too.
+ * Every title shares one grid cell, so the group always reserves the tallest one's height and
+ * nothing below moves while tabbing.
  */
 export function Segmented<T extends string>({ value, options, onChange, label, disabled }: {
   value: T;
@@ -149,7 +150,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, d
       {tips.length > 0 && (
         <div className="seg-tips">
           {tips.map((o) => (
-            <small key={o.value} id={`${tipId}-${o.value}`} className={o.value === focused ? "on" : undefined}>{o.title}</small>
+            <small key={o.value} id={`${tipId}-${o.value}`} className={o.value === (focused ?? value) ? "on" : undefined}>{o.title}</small>
           ))}
         </div>
       )}
