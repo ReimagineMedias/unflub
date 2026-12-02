@@ -6,7 +6,8 @@
 //! "Always send" (`sendCrashReports`) it goes without asking.
 //!
 //! A report holds the panic location, the stack (addresses, symbolicated by Sentry from the
-//! debug symbols CI uploads), the loaded modules, the OS and Rust versions, and the app version.
+//! debug symbols CI uploads), the modules the stack points into plus unflub's own executables,
+//! the OS and Rust versions, and the app version.
 //! It never holds typed text: panics on the threads that see keys or words keep only their
 //! location, there are no breadcrumbs, `send_default_pii` is off, the machine name is dropped,
 //! and the home folder is cut out of every path.
@@ -15,7 +16,7 @@
 //! hook still notes the crash for the usage stats, and nothing is ever asked or sent.
 //!
 //! The keyboard engine is its own process (`unflub-engine.exe`) with no network code. Its panic
-//! hook writes `engine-crash.json`: the panic location, frame addresses, loaded modules and the
+//! hook writes `engine-crash.json`: the panic location, frame addresses, the same modules and the
 //! thread, never the message, with the home folder already cut out. [`take_engine_report`]
 //! turns it into a pending report here, under exactly the same rules as the app's own.
 
@@ -201,7 +202,7 @@ fn redact_panic_message(event: &mut Event<'_>, location: Option<&std::panic::Loc
 }
 
 /// Remove anything that could identify the user: machine name, user, breadcrumbs, request
-/// data, extra context, and the home folder from every string.
+/// data, extra context, modules off the stack, and the home folder from every string.
 fn scrub(mut event: Event<'static>, home: Option<&str>) -> Event<'static> {
     event.server_name = None;
     event.user = None;
@@ -209,6 +210,7 @@ fn scrub(mut event: Event<'static>, home: Option<&str>) -> Event<'static> {
     event.breadcrumbs = Default::default();
     event.extra.clear();
     event.contexts.retain(|k, _| k == "os" || k == "rust");
+    keep_stack_images(&mut event);
     let Some(home) = home.filter(|h| h.len() > 3) else {
         return event;
     };
@@ -217,6 +219,52 @@ fn scrub(mut event: Event<'static>, home: Option<&str>) -> Event<'static> {
     };
     strip_home(&mut value, home);
     serde_json::from_value(value).unwrap_or(event)
+}
+
+/// Keep only the debug images a stack frame points into, plus unflub's own executables. The
+/// rest (antivirus, overlays, endpoint agents) would list the software on the computer (#225).
+/// The engine filters its marker the same way (`crates/unflub-engine/src/crash.rs`).
+fn keep_stack_images(event: &mut Event<'static>) {
+    use sentry::protocol::DebugImage;
+    if event.debug_meta.images.is_empty() {
+        return;
+    }
+    let frames: Vec<u64> = event
+        .exception
+        .values
+        .iter()
+        .filter_map(|e| e.stacktrace.as_ref())
+        .chain(
+            event
+                .threads
+                .values
+                .iter()
+                .filter_map(|t| t.stacktrace.as_ref()),
+        )
+        .chain(event.stacktrace.as_ref())
+        .flat_map(|s| &s.frames)
+        .filter_map(|f| f.instruction_addr.map(|a| a.0))
+        .collect();
+    let keeps = |name: &str, base: u64, size: u64| {
+        is_own_exe(name) || frames.iter().any(|&ip| ip >= base && ip - base < size)
+    };
+    event
+        .debug_meta
+        .to_mut()
+        .images
+        .retain(|image| match image {
+            DebugImage::Symbolic(i) => keeps(&i.name, i.image_addr.0, i.image_size),
+            DebugImage::Apple(i) => keeps(&i.name, i.image_addr.0, i.image_size),
+            _ => false,
+        });
+}
+
+/// `unflub.exe` or `unflub-engine.exe` (any case, any folder; no extension off Windows).
+fn is_own_exe(path: &str) -> bool {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    let file = file.to_ascii_lowercase();
+    let stem = file.strip_suffix(".exe").unwrap_or(&file);
+    matches!(stem, "unflub" | "unflub-engine")
 }
 
 /// Replace the home folder (any slash style, any case) with `~` in every string.
@@ -500,6 +548,45 @@ mod tests {
         let text = serde_json::to_string(&event).unwrap();
         assert!(!text.contains("hunter2"), "{text}");
         assert!(event_from_engine(b"not json", "unflub@1", None).is_none());
+    }
+
+    /// #225: a report names only the modules on the stack and unflub's own executables.
+    #[test]
+    fn reports_list_only_modules_on_the_stack() {
+        let image = |name: &str, base: &str| {
+            serde_json::json!({ "type": "symbolic", "name": name, "image_addr": base,
+                "image_size": 4096, "id": "00112233-4455-6677-8899-aabbccddeeff-1" })
+        };
+        let mut marker: Value = serde_json::from_str(ENGINE_MARKER_JSON).unwrap();
+        marker["debug_meta"]["images"] = serde_json::json!([
+            image(r"C:\Windows\System32\ntdll.dll", "0x7ff6a0001000"),
+            image(r"C:\Program Files\Antivirus\hook64.dll", "0x7ffd00000000"),
+            image(r"C:\Program Files\Overlay\overlay.dll", "0x7ff6a0000000"),
+            image(r"C:\Program Files\unflub\UNFLUB.EXE", "0x140000000"),
+            image(r"C:\Program Files\unflub\unflub-engine.exe", "0x150000000"),
+            image(r"C:\x\unflub-cli.exe", "0x160000000"),
+        ]);
+        let event =
+            event_from_engine(&serde_json::to_vec(&marker).unwrap(), "unflub@1", None).unwrap();
+        let names: Vec<String> = event
+            .debug_meta
+            .images
+            .iter()
+            .map(|i| {
+                serde_json::to_value(i).unwrap()["name"]
+                    .as_str()
+                    .unwrap()
+                    .into()
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                r"C:\Windows\System32\ntdll.dll",
+                r"C:\Program Files\unflub\UNFLUB.EXE",
+                r"C:\Program Files\unflub\unflub-engine.exe",
+            ]
+        );
     }
 
     #[test]

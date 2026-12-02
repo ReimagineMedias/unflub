@@ -3,8 +3,9 @@
 //! sent. Nothing here can send anything.
 //!
 //! The marker is the subset of a Sentry event the app needs: the panic's location, unresolved
-//! frame addresses and the loaded modules (so Sentry can symbolicate against the debug symbols
-//! CI uploads), and the thread name. Never the panic message: every thread in this process
+//! frame addresses and the modules they point into plus unflub's own executables (so Sentry can
+//! symbolicate against the debug symbols CI uploads), and the thread name. Never the panic
+//! message: every thread in this process
 //! handles typed text. The home folder is cut out of every path.
 //!
 //! Any panic ends the process at once with exit code [`PANIC_EXIT`], in debug builds too, so a
@@ -90,6 +91,23 @@ fn marker(location: Option<&str>, home: Option<&str>) -> Value {
     })
 }
 
+/// Whether a loaded module goes in the marker: one a stack frame points into, or unflub's own
+/// executable. The rest (antivirus, overlays, endpoint agents) would list the software on the
+/// computer (#225).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn keeps_image(name: &str, base: u64, size: u64, frames: &[u64]) -> bool {
+    is_own_exe(name) || frames.iter().any(|&ip| ip >= base && ip - base < size)
+}
+
+/// `unflub.exe` or `unflub-engine.exe` (any case, any folder; no extension off Windows).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_own_exe(path: &str) -> bool {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    let file = file.to_ascii_lowercase();
+    let stem = file.strip_suffix(".exe").unwrap_or(&file);
+    matches!(stem, "unflub" | "unflub-engine")
+}
+
 /// Replace the home folder (either slash style, any case) with `~`.
 fn scrub(s: &str, home: Option<&str>) -> String {
     let Some(home) = home else {
@@ -124,14 +142,15 @@ mod native {
     use findshlibs::{SharedLibrary, SharedLibraryId, TargetSharedLibrary};
     use serde_json::{json, Value};
 
-    /// Frame addresses (oldest first, as Sentry wants them) and the loaded PE modules, as
-    /// Sentry's `symbolic` debug images (what `sentry::integrations::debug_images` produces).
+    /// Frame addresses (oldest first, as Sentry wants them) and the PE modules they point into
+    /// plus unflub's own ([`super::keeps_image`]), as Sentry's `symbolic` debug images (what
+    /// `sentry::integrations::debug_images` produces).
     pub fn stack_and_modules(home: Option<&str>) -> (Vec<Value>, Vec<Value>) {
         let bt = backtrace::Backtrace::new_unresolved();
-        let mut frames: Vec<Value> = bt
-            .frames()
+        let ips: Vec<u64> = bt.frames().iter().map(|f| f.ip() as usize as u64).collect();
+        let mut frames: Vec<Value> = ips
             .iter()
-            .map(|f| json!({ "instruction_addr": format!("{:#x}", f.ip() as usize) }))
+            .map(|ip| json!({ "instruction_addr": format!("{ip:#x}") }))
             .collect();
         frames.reverse();
 
@@ -140,6 +159,10 @@ mod native {
             let Some(SharedLibraryId::PdbSignature(guid, age)) = lib.debug_id() else {
                 return;
             };
+            let base = lib.virtual_memory_bias().0 as u64;
+            if !super::keeps_image(&lib.name().to_string_lossy(), base, lib.len() as u64, &ips) {
+                return;
+            }
             let name = super::scrub(&lib.name().to_string_lossy(), home);
             images.push(json!({
                 "type": "symbolic",
@@ -199,6 +222,36 @@ mod tests {
     }
 
     #[test]
+    fn keeps_only_modules_on_the_stack_and_our_own() {
+        let frames = [0x7ff6_a000_1234, 0x7ffd_0000_0010];
+        let image = |name, base| keeps_image(name, base, 0x1000, &frames);
+        assert!(image(r"C:\Windows\System32\ntdll.dll", 0x7ffd_0000_0000));
+        assert!(image(r"~\AppData\Local\unflub\x.dll", 0x7ff6_a000_1000));
+        assert!(!image(
+            r"C:\Program Files\Antivirus\hook64.dll",
+            0x7ff6_a000_2000
+        ));
+        assert!(
+            !image(r"C:\Program Files\Overlay\overlay.dll", 0x7ff6_a000_0000),
+            "ends just before the frame"
+        );
+        for own in [
+            r"C:\Program Files\unflub\unflub-engine.exe",
+            r"~\AppData\Local\unflub\UNFLUB.EXE",
+            "/usr/bin/unflub-engine",
+        ] {
+            assert!(image(own, 0x1000), "{own}");
+        }
+        for other in [
+            r"C:\x\unflub-cli.exe",
+            r"C:\x\unflub.dll",
+            r"C:\x\notunflub.exe",
+        ] {
+            assert!(!image(other, 0x1000), "{other}");
+        }
+    }
+
+    #[test]
     fn scrubs_both_slash_styles() {
         let home = Some(r"C:\Users\A b");
         assert_eq!(
@@ -234,5 +287,25 @@ mod tests {
         assert!(images.iter().any(|i| i["name"]
             .as_str()
             .is_some_and(|f| f.to_lowercase().ends_with(".exe"))));
+        // Only modules on the stack (#225): never every DLL in the process.
+        let hex = |v: &Value| u64::from_str_radix(&v.as_str().unwrap()[2..], 16).unwrap();
+        let frames: Vec<u64> = m["exception"]["values"][0]["stacktrace"]["frames"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| hex(&f["instruction_addr"]))
+            .collect();
+        for image in images {
+            let base = hex(&image["image_addr"]);
+            let size = image["image_size"].as_u64().unwrap();
+            assert!(
+                frames.iter().any(|&ip| ip >= base && ip - base < size),
+                "{image}"
+            );
+        }
+        use findshlibs::SharedLibrary as _;
+        let mut loaded = 0;
+        findshlibs::TargetSharedLibrary::each(|_| loaded += 1);
+        assert!(images.len() < loaded, "{} of {loaded}", images.len());
     }
 }
