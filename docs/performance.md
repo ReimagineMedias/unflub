@@ -24,7 +24,7 @@ processes when memory runs short).
 | `trimmed_p50_us`, `trimmed_max_us` | Time to decide about a word right after the process's working set was emptied (60 word ends, Windows only), so every page the decision touches is a soft page fault. Reported, not gated: page-fault cost varies a lot between machines and VMs. |
 | `heap_bytes` | Memory the dictionary index holds. |
 | `peak_rss_bytes` | The most memory the bench process ever had resident (where the OS reports it). |
-| `used_private_bytes` | Memory only the bench process holds once the engine has typed all of the above: a used engine, not just its index. Private bytes on Windows (what Task Manager and `idle.ps1` report), anonymous resident memory on Linux, not reported on macOS. |
+| `used_private_bytes` | Memory only the bench process holds once the engine has typed all of the above: a used engine, not just its index. Private bytes, what Task Manager and `idle.ps1` report. Windows only: on Linux, glibc can keep memory freed after the index build resident, so the figure would measure the allocator as much as the engine. |
 
 **Autocorrect quality** (`crates/unflub-core/examples/quality.rs`, every OS). Not speed but
 how often the engine is wrong: about 100,000 words of clean text (*Pride and Prejudice*, the

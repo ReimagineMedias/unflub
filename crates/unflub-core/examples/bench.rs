@@ -407,7 +407,9 @@ struct Memory {
     /// The most it ever had resident.
     peak_rss: Option<u64>,
     /// Memory only this process uses, now: what Task Manager and `perf/idle.ps1` call private
-    /// bytes on Windows (commit), anonymous resident memory on Linux.
+    /// bytes (commit). Windows only: on Linux, glibc can keep memory freed after the index
+    /// build resident, so anonymous resident memory would measure the allocator as much as the
+    /// engine, and it has never been measured against the limit.
     private: Option<u64>,
 }
 
@@ -427,7 +429,7 @@ fn memory() -> Memory {
     };
     Memory {
         peak_rss: kb("VmHWM:"),
-        private: kb("RssAnon:"),
+        private: None,
     }
 }
 
