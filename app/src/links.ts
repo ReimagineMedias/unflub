@@ -18,5 +18,25 @@ const PREFIXES = ["https://github.com/ReimagineMedias/", "https://unflub.rmgn.ne
 
 export function isExternalUrl(url: string): url is ExternalUrl {
   const allowed = url === LINKS.sponsor || PREFIXES.some((p) => url.startsWith(p));
-  return allowed && !/\s/.test(url) && !url.includes("/..") && !/%2e/i.test(url);
+  // No "/.." or "\" either: the browser would resolve it out of the allowed prefix (#221).
+  return allowed && !/\s|\\|\/\.\.|%2e|%5c/i.test(url) && parsedInScope(url);
+}
+
+/**
+ * The URL as the browser parses it: unchanged by parsing, https on the default port, no user
+ * info, and on GitHub only under our owner (or the sponsors page). Mirrors links.rs.
+ */
+function parsedInScope(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.href !== url || parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port) {
+    return false;
+  }
+  const owner = parsed.pathname.split("/")[1];
+  if (parsed.hostname === "github.com") return owner === "ReimagineMedias" || url === LINKS.sponsor;
+  return parsed.hostname === "unflub.rmgn.net";
 }

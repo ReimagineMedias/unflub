@@ -55,12 +55,37 @@ pub fn openable(url: &str) -> bool {
             url == *p
         }
     });
-    // No "/../" either: the browser would resolve it out of the allowed prefix.
+    // No "/../" or "\" either: the browser would resolve it out of the allowed prefix (#221).
+    let lower = url.to_ascii_lowercase();
     allowed
         && !url.contains(char::is_whitespace)
         && !url.contains("/..")
-        && !url.contains("%2e")
-        && !url.contains("%2E")
+        && !url.contains('\\')
+        && !lower.contains("%2e")
+        && !lower.contains("%5c")
+        && parsed_in_scope(url)
+}
+
+/// The URL as the browser parses it: unchanged by parsing, https on the default port, no user
+/// info, and on GitHub only under our owner (or the sponsors page).
+fn parsed_in_scope(url: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    if parsed.as_str() != url
+        || parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+    {
+        return false;
+    }
+    let owner = parsed.path_segments().and_then(|mut s| s.next());
+    match parsed.host_str() {
+        Some("github.com") => owner == Some("ReimagineMedias") || url == SPONSOR_URL,
+        Some("unflub.rmgn.net") => true,
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -77,6 +102,10 @@ mod tests {
         assert!(openable(SPONSOR_URL));
         assert!(openable(REPO_URL));
         assert!(openable("https://unflub.rmgn.net/privacy"));
+        assert!(openable(
+            "https://github.com/ReimagineMedias/unflub/releases/tag/v0.2.0-beta.1"
+        ));
+        assert!(openable("https://unflub.rmgn.net/privacy/?from=app#stats"));
         for bad in [
             "http://github.com/x",
             "https://github.com.evil.example/",
@@ -89,6 +118,18 @@ mod tests {
             "https://github.com/ReimagineMedias/../evil/x",
             "https://github.com/ReimagineMedias/%2e%2e/evil",
             "https://github.com/sponsors/ReimagineMediasX",
+            // A browser reads "\" as "/" (#221).
+            r"https://github.com/ReimagineMedias/x\..\..\evil/repo",
+            r"https://github.com/ReimagineMedias\..\evil/repo",
+            "https://github.com/ReimagineMedias/x%5c..%5c..%5cevil/repo",
+            "https://github.com/ReimagineMedias/x%5C..%5C..%5Cevil/repo",
+            // Changed by parsing, so not what the prefix check saw.
+            "https://github.com/ReimagineMedias/./x",
+            "https://github.com/ReimagineMedias/x\u{0}y",
+            "https://github.com/ReimagineMedias/x\u{1F600}",
+            "https://github.com:443/ReimagineMedias/unflub",
+            "https://unflub.rmgn.net:8443/",
+            "https://unflub.rmgn.net/a/./../../x",
         ] {
             assert!(!openable(bad), "{bad}");
         }
