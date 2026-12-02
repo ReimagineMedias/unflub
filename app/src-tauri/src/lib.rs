@@ -78,6 +78,8 @@ struct AppState {
     /// anything: the tray tooltip says so for the rest of the session (#132).
     elevated_seen: std::sync::atomic::AtomicBool,
     stopping: std::sync::atomic::AtomicBool,
+    /// The updater stopped the engine and cleared the tray to start the installer.
+    stopped_for_install: std::sync::atomic::AtomicBool,
 }
 
 /// See [`AppState::interference`]. Each start is also counted in the anonymous usage stats as
@@ -895,6 +897,71 @@ fn stop_on_exit(app: &AppHandle) {
     stop_engine(app);
 }
 
+/// The updater's last steps before it starts the installer and ends the process (#231).
+trait InstallExit {
+    /// Count the install in the usage stats.
+    fn count_install(&self);
+    /// Stop the engine the usual way, saving today's stats and usage.
+    fn stop_engine(&self);
+    /// Remove the tray icon and hide the windows.
+    fn clean_up(&self);
+}
+
+/// Count the install before the counts are saved, and stop the engine before the installer
+/// replaces `unflub-engine.exe`: it sends a held Backspace on and unhooks, as on quit. Then
+/// clear the tray, which would otherwise stay until the pointer passes over it.
+fn before_install_exit(app: &impl InstallExit) {
+    app.count_install();
+    app.stop_engine();
+    app.clean_up();
+}
+
+impl InstallExit for AppHandle {
+    fn count_install(&self) {
+        self.state::<Usage>().update(usage::UpdateStep::Installed);
+    }
+
+    fn stop_engine(&self) {
+        if let Some(state) = self.try_state::<AppState>() {
+            state
+                .stopped_for_install
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        stop_on_exit(self);
+    }
+
+    fn clean_up(&self) {
+        // The tray and windows belong to the main thread; the install runs on another one.
+        let (done, wait) = std::sync::mpsc::channel();
+        let app = self.clone();
+        let posted = self.run_on_main_thread(move || {
+            app.cleanup_before_exit();
+            let _ = done.send(());
+        });
+        if posted.is_ok() {
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
+        }
+    }
+}
+
+/// Called by the updater just before it starts the installer and the process ends.
+pub(crate) fn stop_for_install(app: &AppHandle) {
+    before_install_exit(app);
+}
+
+/// The installer didn't start after [`stop_for_install`] ran: the engine and tray are gone, so
+/// start unflub again rather than leave it running without them.
+pub(crate) fn install_did_not_start(app: &AppHandle) {
+    let stopped = app.try_state::<AppState>().is_some_and(|state| {
+        state
+            .stopped_for_install
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+    });
+    if stopped {
+        app.request_restart();
+    }
+}
+
 fn sync_autostart(app: &AppHandle, on: bool) {
     // A dev build must never register itself to run at login, and neither must a copy outside
     // an installed location (a release build in a checkout, a portable copy).
@@ -1346,6 +1413,7 @@ pub fn run() {
                 hook_unavailable: Default::default(),
                 elevated_seen: Default::default(),
                 stopping: Default::default(),
+                stopped_for_install: Default::default(),
             });
             let handle = app.handle();
             let learner = handle.clone();
@@ -1455,6 +1523,28 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #231: the install is counted before the engine stop saves the counts, and the engine
+    /// stops (sending a held Backspace on) before the tray goes.
+    #[test]
+    fn an_update_install_counts_then_stops_the_engine_then_clears_the_tray() {
+        #[derive(Default)]
+        struct Steps(std::cell::RefCell<Vec<&'static str>>);
+        impl InstallExit for Steps {
+            fn count_install(&self) {
+                self.0.borrow_mut().push("count");
+            }
+            fn stop_engine(&self) {
+                self.0.borrow_mut().push("stop engine");
+            }
+            fn clean_up(&self) {
+                self.0.borrow_mut().push("clean up");
+            }
+        }
+        let steps = Steps::default();
+        before_install_exit(&steps);
+        assert_eq!(*steps.0.borrow(), ["count", "stop engine", "clean up"]);
+    }
 
     #[test]
     fn a_window_patch_keeps_word_sources_clean_for_the_checked_save() {

@@ -314,14 +314,9 @@ fn updater(app: &AppHandle, version: &str) -> Result<Updater, String> {
         .headers(headers)
         .configure_client(|client| client.https_only(true).redirect(redirect_policy()))
         .timeout(REQUEST_TIMEOUT)
-        // Tauri calls this before trying to launch the installer. Leave the engine and
-        // windows running if the launch fails. Process exit closes the engine's Job Object.
-        .on_before_exit(move || {
-            let usage = exit_handle.state::<Usage>();
-            usage.update(UpdateStep::Installed);
-            usage.flush();
-            exit_handle.state::<crate::Stats>().flush();
-        })
+        // Tauri calls this before it launches the installer and exits the process without
+        // the usual quit (#231). If the launch then fails, `install` restarts unflub.
+        .on_before_exit(move || crate::stop_for_install(&exit_handle))
         .build()
         .map_err(|e| e.to_string())
 }
@@ -730,6 +725,7 @@ pub async fn install(app: &AppHandle, restart: bool) -> Result<(), String> {
             },
         );
         updates.busy.store(false, Ordering::Release);
+        crate::install_did_not_start(app);
         return Err(message);
     }
     // The installer ran; don't offer the same file again.
