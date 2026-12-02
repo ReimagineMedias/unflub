@@ -1095,8 +1095,13 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
         .separator();
     let update = app.state::<Updates>().status();
     match &update {
-        UpdateStatus::Ready { version, .. } => {
-            menu = menu.text("update", strings::menu_restart_to_update(version));
+        UpdateStatus::Ready {
+            version, critical, ..
+        } => {
+            menu = menu.text(
+                "update",
+                strings::menu_restart_to_update(version, *critical),
+            );
         }
         UpdateStatus::Available {
             version, critical, ..

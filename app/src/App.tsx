@@ -85,7 +85,8 @@ function Banners({ crash, onCrash, interference, update, autoUpdate, onInstall, 
   onInstall: () => void;
   onDetails: () => void;
 }) {
-  const critical = update.state === "available" && update.critical && !autoUpdate;
+  // Downloaded (ready), or only found (available) when automatic updates are off.
+  const critical = (update.state === "ready" || (update.state === "available" && !autoUpdate)) && update.critical;
   if (!crash && !interference && !critical) return null;
   return (
     <div className="banners">
