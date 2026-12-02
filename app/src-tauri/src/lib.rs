@@ -171,7 +171,8 @@ fn set_settings(
     })
     .map_err(|e| e.to_string())?;
     app.state::<Usage>().personal_words_added(added);
-    // Saved to disk now; words learned during the save stay pending.
+    // In the settings now (saved, or kept until a retry saves them); words learned during the
+    // save stay pending.
     if changes_words {
         let mut learned = state.pending_learned.lock().unwrap();
         forget_removed(&mut learned, &removed);
@@ -533,21 +534,20 @@ fn effective_settings(app: &AppHandle) -> Settings {
 
 /// Change the settings and save them, sync side effects (login item, tray, privacy switches),
 /// then tell every window. `change` gets the latest settings, and changes never overlap
-/// (`Store::update`), so a word learned while the window saves isn't lost.
+/// (`Store::update`), so a word learned while the window saves isn't lost. A change whose file
+/// write fails still applies for this run (#86); the window shows that it isn't saved yet.
 fn update_settings(
     app: &AppHandle,
     change: impl FnOnce(&mut Settings),
 ) -> std::io::Result<Settings> {
     let state = app.state::<AppState>();
-    let (prev, next) = state
+    let updated = state
         .store
         .update(&state.settings, change)
         .inspect_err(|e| {
             diagnostics::record(diagnostics::Event::SettingsSaveFailed(e.kind()));
         })?;
-
-    settings_changed(app, &prev, &next);
-    Ok(next)
+    Ok(settings_updated(app, updated))
 }
 
 fn update_settings_checked(
@@ -555,12 +555,33 @@ fn update_settings_checked(
     change: impl FnOnce(&mut Settings) -> std::io::Result<()>,
 ) -> std::io::Result<Settings> {
     let state = app.state::<AppState>();
-    let (prev, next) = state
+    let updated = state
         .store
         .update_checked(&state.settings, *app.state::<AppInfo>(), change)
         .inspect_err(|e| diagnostics::record(diagnostics::Event::SettingsSaveFailed(e.kind())))?;
-    settings_changed(app, &prev, &next);
-    Ok(next)
+    Ok(settings_updated(app, updated))
+}
+
+fn settings_updated(app: &AppHandle, updated: settings::Updated) -> Settings {
+    note_save(app, &updated.saved);
+    settings_changed(app, &updated.prev, &updated.next);
+    updated.next
+}
+
+/// Emitted with `true` while the settings in effect couldn't be saved, `false` once they are.
+const SETTINGS_UNSAVED_EVENT: &str = "settings-unsaved";
+
+#[tauri::command]
+fn settings_unsaved(app: AppHandle) -> bool {
+    app.state::<AppState>().store.unsaved()
+}
+
+fn note_save(app: &AppHandle, saved: &std::io::Result<()>) {
+    if let Err(e) = saved {
+        eprintln!("settings: can't save, the change applies until restart: {e}");
+        diagnostics::record(diagnostics::Event::SettingsSaveFailed(e.kind()));
+    }
+    let _ = app.emit(SETTINGS_UNSAVED_EVENT, settings_unsaved(app.clone()));
 }
 
 fn settings_changed(app: &AppHandle, prev: &Settings, next: &Settings) {
@@ -663,6 +684,7 @@ fn watch_settings(app: AppHandle) {
                                 settings_changed(app, &prev, &next);
                             }
                             report_settings_file_error(app, None);
+                            note_save(app, &Ok(()));
                         }
                         Ok(None) => {}
                         Err(e) => report_settings_file_error(app, Some(e.to_string())),
@@ -673,6 +695,15 @@ fn watch_settings(app: AppHandle) {
                     &app,
                     Some(format!("Couldn't check settings.json. {e}")),
                 ),
+            }
+            if state.store.unsaved() {
+                queue_ui_refresh(&app, |app| {
+                    let state = app.state::<AppState>();
+                    if let Some(Ok(())) = state.store.retry_unsaved(&state.settings) {
+                        eprintln!("settings: saved after an earlier failure");
+                        note_save(app, &Ok(()));
+                    }
+                });
             }
         }
     });
@@ -940,7 +971,10 @@ fn sync_login_truth(app: &AppHandle) {
         .store
         .update(&state.settings, |s| s.start_at_login = actual)
     {
-        Ok((_, next)) => emit_settings(app, &next),
+        Ok(updated) => {
+            note_save(app, &updated.saved);
+            emit_settings(app, &updated.next);
+        }
         Err(e) => eprintln!("start at login: {e}"),
     }
 }
@@ -1415,6 +1449,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings,
             settings_file_error,
+            settings_unsaved,
             set_settings,
             reset_settings,
             pause_controls,

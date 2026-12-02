@@ -63,6 +63,7 @@ export const en = {
   "general.shortcut.unavailable": "Windows couldn't register this shortcut. Try a different one.",
   "settings.fileError": "Couldn't apply the settings file edit. {message}",
   "settings.saveError": "Couldn't save your changes. {message}",
+  "settings.unsaved": "Settings couldn't be saved. Your changes apply until unflub restarts, and it will keep trying.",
   "general.login": "Start at login",
   "general.login.hint": "Starts quietly in the tray.",
   "general.login.unavailable": "Start at login is available in the installed version.",

@@ -148,7 +148,9 @@ Repo is private until v0.1, then flipped public.
   policy `HKLM\Software\Policies\RMGN\unflub` (`managed.rs`). Typo-fix pair sharing was cut from v0.1.
 - Settings have `schemaVersion` (`migrations.rs`, step by step, keeps `settings.json.v<N>`), and unknown fields survive
   in `Settings::extra`. The usage-stats and crash-report switches are also kept in `privacy-switches.json`; an off in
-  either file wins, so a corrupt or downgraded settings.json never turns telemetry back on (#134). Only settings,
+  either file wins, so a corrupt or downgraded settings.json never turns telemetry back on (#134). A save whose file
+  write fails still applies in memory (`Updated::saved` is the error), the window shows `settings.unsaved`, and the
+  watch loop retries every 2 s (`Store::retry_unsaved`, #86). Only settings,
   privacy switches and crash files are in `%APPDATA%` (roaming); stats, undo counts, usage, install facts, rollout bucket, update stamp
   and manifest cache are in `%LOCALAPPDATA%\ca.rmgn.unflub` (`files::MACHINE_STATE`, moved once at startup, #120). All window strings are in `app/src/i18n/en.ts` (`t()`), tray strings in `strings.rs`. External
   links only via `<ExternalLink>` / tauri-plugin-opener (scoped to github.com and unflub.rmgn.net); a cargo test fails
@@ -161,7 +163,7 @@ Repo is private until v0.1, then flipped public.
   input before a foreground switch, is excused (UIPI hides it from LL hooks; #135). A failed keyboard reinstall sends
   `KeyboardHookLost`, retried every watchdog tick; the engine turns it into `Ready { hooked: false }` (#143).
 - Preview the settings UI in a plain browser (`cd app; npx vite`): query params `?welcome` (first run), `?page=tour`,
-  `?update=ready&critical`, `?crash`, `?managed`, `?source=scoop`, `?theme=ink&mode=dark`.
+  `?update=ready&critical`, `?crash`, `?unsaved`, `?managed`, `?source=scoop`, `?theme=ink&mode=dark`.
 - Uninstall: Tauri's NSIS template already deletes `HKCU\...\Run\unflub` (not on `/UPDATE`) and has a "Delete the
   application data" checkbox; `app/src-tauri/windows/installer-hooks.nsh` removes the StartupApproved value and
   `HKCU\Software\Reimagine Media (RMGN)\unflub` (MANUKEY follows `bundle.publisher`), and `install-source`;

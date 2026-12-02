@@ -54,6 +54,17 @@ export async function onSettingsFileError(cb: (error: string | null) => void): P
   return listen<string | null>("settings-file-error", (e) => cb(e.payload));
 }
 
+/** The settings in effect couldn't be saved yet: they apply until unflub restarts, and it keeps
+ * trying. Preview with ?unsaved. */
+export async function settingsUnsaved(): Promise<boolean> {
+  return inTauri ? invoke<boolean>("settings_unsaved") : query().has("unsaved");
+}
+
+export async function onSettingsUnsaved(cb: (unsaved: boolean) => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  return listen<boolean>("settings-unsaved", (e) => cb(e.payload));
+}
+
 export async function pauseControls(): Promise<PauseControls> {
   return inTauri ? invoke<PauseControls>("pause_controls") : { paused: false, shortcutUnavailable: false };
 }

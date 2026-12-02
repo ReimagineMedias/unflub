@@ -475,6 +475,9 @@ struct FileState {
     switches: Option<PrivacySwitches>,
     seen: Option<FileStamp>,
     invalid_edit: bool,
+    /// A save failed and memory holds settings the file doesn't: [`Store::retry_unsaved`]
+    /// keeps trying.
+    unsaved: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -592,6 +595,15 @@ impl PrivacySwitches {
     fn write(&self, path: &Path) -> io::Result<()> {
         crate::files::replace(path, &serde_json::to_vec_pretty(self)?)
     }
+}
+
+/// What [`Store::update`] did.
+pub struct Updated {
+    pub prev: Settings,
+    pub next: Settings,
+    /// `Err` when the file couldn't be written: `next` applies in memory until unflub restarts
+    /// or a retry saves it.
+    pub saved: io::Result<()>,
 }
 
 pub struct Store {
@@ -768,18 +780,20 @@ impl Store {
     /// Atomic and flushed (`files::replace`), so a crash or power loss never leaves half a file.
     /// Saves never overlap.
     pub fn save(&self, settings: &Settings) -> io::Result<()> {
-        self.write(&mut self.lock(), settings)
+        self.write(&mut self.lock(), settings, false)
     }
 
     /// Change the settings in `current` and save them, as one step: `change` sees the latest
-    /// settings even when another thread just changed them, and the file and `current` always
-    /// end up with the same value. Nothing changes in memory when the save fails. Returns the
-    /// settings before and after.
+    /// settings even when another thread just changed them. A change that is refused (invalid,
+    /// or a hand edit of the file waiting) changes nothing. When only writing the file fails,
+    /// the change still applies in memory for this run, so turning autocorrect or a privacy
+    /// switch off always works, and [`Store::retry_unsaved`] keeps trying to save it
+    /// ([`Updated::saved`] holds the error).
     pub fn update(
         &self,
         current: &Mutex<Settings>,
         change: impl FnOnce(&mut Settings),
-    ) -> io::Result<(Settings, Settings)> {
+    ) -> io::Result<Updated> {
         self.update_with(current, |_, next| {
             change(next);
             Ok(next.clone().sanitised())
@@ -791,7 +805,7 @@ impl Store {
         current: &Mutex<Settings>,
         info: crate::AppInfo,
         change: impl FnOnce(&mut Settings) -> io::Result<()>,
-    ) -> io::Result<(Settings, Settings)> {
+    ) -> io::Result<Updated> {
         self.update_with(current, |prev, next| {
             change(next)?;
             next.clone().checked(prev, info)
@@ -802,7 +816,7 @@ impl Store {
         &self,
         current: &Mutex<Settings>,
         change: impl FnOnce(&Settings, &mut Settings) -> io::Result<Settings>,
-    ) -> io::Result<(Settings, Settings)> {
+    ) -> io::Result<Updated> {
         let mut file = self.lock();
         let prev = current.lock().unwrap().clone();
         let mut next = prev.clone();
@@ -817,9 +831,36 @@ impl Store {
                 "Fix the invalid edit in settings.json before saving.",
             ));
         }
-        self.write(&mut file, &next)?;
+        let saved = match self.write(&mut file, &next, true) {
+            // Settings that can never be written (too large) are refused, not kept.
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => return Err(e),
+            Err(e) => {
+                file.unsaved = true;
+                Err(e)
+            }
+            Ok(()) => Ok(()),
+        };
         *current.lock().unwrap() = next.clone();
-        Ok((prev, next))
+        Ok(Updated { prev, next, saved })
+    }
+
+    /// Memory holds settings a failed save couldn't write.
+    pub fn unsaved(&self) -> bool {
+        self.lock().unsaved
+    }
+
+    /// Try again to write what memory holds after a failed save. `None` when nothing waits, or
+    /// while a hand edit of the file waits to be reloaded or fixed (that reload saves it too).
+    pub fn retry_unsaved(&self, current: &Mutex<Settings>) -> Option<io::Result<()>> {
+        let mut file = self.lock();
+        if !file.unsaved || file.invalid_edit {
+            return None;
+        }
+        if !file.unreadable && stamp(&self.path).ok()? != file.seen {
+            return None;
+        }
+        let settings = current.lock().unwrap().clone();
+        Some(self.write(&mut file, &settings, true))
     }
 
     pub fn reload_pending(&self) -> io::Result<bool> {
@@ -869,6 +910,12 @@ impl Store {
         let prev = current.lock().unwrap().clone();
         let mut next = prev.clone();
         next.patch(patch.clone(), true)?;
+        if file.unsaved {
+            // The file is older than memory: an off that couldn't be saved stays off.
+            next.enabled &= prev.enabled;
+            next.share_usage_stats &= prev.share_usage_stats;
+            next.send_crash_reports &= prev.send_crash_reports;
+        }
         let next = next.checked(&prev, info)?;
         if stamp(&self.path)? != changed {
             return Ok(None);
@@ -878,7 +925,7 @@ impl Store {
         let was_unreadable = file.unreadable;
         file.unreadable = false;
         file.unread.retain(|key, _| !patch.contains_key(key));
-        if let Err(e) = self.write(&mut file, &next) {
+        if let Err(e) = self.write(&mut file, &next, false) {
             file.unread = saved_unread;
             file.unreadable = was_unreadable;
             file.seen = previous_stamp;
@@ -889,7 +936,9 @@ impl Store {
         Ok(Some((prev, next)))
     }
 
-    fn write(&self, file: &mut FileState, settings: &Settings) -> io::Result<()> {
+    /// `applies`: memory takes `settings` even if the write fails, so the privacy switches file
+    /// keeps them too.
+    fn write(&self, file: &mut FileState, settings: &Settings, applies: bool) -> io::Result<()> {
         let mut value = serde_json::to_value(settings)?;
         if let Value::Object(obj) = &mut value {
             file.restore_unread(obj);
@@ -926,8 +975,9 @@ impl Store {
         let written = crate::files::replace(&self.path, &bytes);
         if written.is_ok() {
             file.seen = stamp(&self.path).ok().flatten();
+            file.unsaved = false;
         }
-        if written.is_err() && file.switches != before {
+        if written.is_err() && !applies && file.switches != before {
             // The settings didn't change, so neither do the switches: the file must keep
             // matching memory, or the next save would write memory's value as a new choice.
             match before.map(|b| b.write(&self.privacy_path).map(|()| b)) {
@@ -1011,9 +1061,10 @@ mod tests {
             "personalWords".into(),
             serde_json::json!(["Editor", "O’Clock"]),
         )]);
-        let (_, saved) = store
+        let saved = store
             .update_checked(&current, info, |s| s.patch(cli_patch, false))
-            .unwrap();
+            .unwrap()
+            .next;
         assert!(!saved.word_sources.contains_key("cli"));
         assert_eq!(saved.word_sources["editor"], Some(7));
 
@@ -1025,14 +1076,15 @@ mod tests {
         let (_, saved) = store.reload(&current, info).unwrap().unwrap();
         assert_eq!(saved.personal_words, ["O'CLOCK"]);
         assert_eq!(saved.word_sources, [("o'clock".into(), Some(42))].into());
-        let (_, saved) = store
+        let saved = store
             .update_checked(&current, info, |s| {
                 s.patch(
                     Map::from_iter([("enabled".into(), Value::Bool(false))]),
                     false,
                 )
             })
-            .unwrap();
+            .unwrap()
+            .next;
         assert!(!saved.enabled);
         assert_eq!(Store::new(dir.clone()).load(), saved);
         fs::remove_dir_all(dir).unwrap();
@@ -1481,7 +1533,8 @@ mod tests {
     }
 
     /// Review #87: a file another program holds open at startup is never replaced without a
-    /// backup: saves fail while it can't be copied, and the first one after keeps a copy.
+    /// backup: nothing is written while it can't be copied (the change applies in memory, #86),
+    /// and the first save after keeps a copy.
     #[cfg(windows)]
     #[test]
     fn a_locked_file_is_backed_up_before_it_is_replaced() {
@@ -1497,14 +1550,19 @@ mod tests {
         let store = Store::new(dir.clone());
         let current = Mutex::new(store.load());
         assert_eq!(*current.lock().unwrap(), lost_file_defaults());
-        assert!(store.update(&current, |s| s.enabled = false).is_err());
-        assert!(current.lock().unwrap().enabled, "nothing changed");
+        assert!(store
+            .update(&current, |s| s.enabled = false)
+            .unwrap()
+            .saved
+            .is_err());
+        assert!(store.retry_unsaved(&current).unwrap().is_err());
         drop(lock);
         assert_eq!(
             fs::read_to_string(dir.join("settings.json")).unwrap(),
             original
         );
-        store.update(&current, |s| s.enabled = false).unwrap();
+        assert!(store.retry_unsaved(&current).unwrap().is_ok());
+        assert!(!Store::new(dir.clone()).load().enabled);
         let kept = backups(&dir);
         assert_eq!(kept.len(), 1);
         assert_eq!(fs::read_to_string(dir.join(&kept[0])).unwrap(), original);
@@ -1600,13 +1658,70 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Review #134: a save that fails leaves the switches as they were, so memory and the
-    /// switches file agree and the next save doesn't record the old value as a new choice.
+    /// #86: when settings.json can't be written, turning usage stats or crash reports off (or
+    /// pausing autocorrect) still applies for this run, the switches file keeps the off so it
+    /// survives a restart too, and the save is retried until it works.
     #[cfg(windows)]
     #[test]
-    fn a_failed_save_leaves_the_privacy_switches_alone() {
+    fn a_failed_save_still_applies_in_memory_and_is_retried() {
         use std::os::windows::fs::OpenOptionsExt;
-        let dir = temp_dir("settings-optout-failed");
+        let dir = temp_dir("settings-save-failed");
+        let store = Store::new(dir.clone());
+        let current = Mutex::new(store.load());
+        store.save(&current.lock().unwrap()).unwrap();
+        let original = fs::read(dir.join("settings.json")).unwrap();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(dir.join("settings.json"))
+            .unwrap();
+        let updated = store
+            .update(&current, |s| {
+                s.share_usage_stats = false;
+                s.send_crash_reports = false;
+                s.enabled = false;
+                s.theme = Theme::Ink;
+            })
+            .unwrap();
+        assert!(updated.saved.is_err());
+        assert!(updated.prev.share_usage_stats && updated.prev.enabled);
+        {
+            let now = current.lock().unwrap();
+            assert!(!now.share_usage_stats && !now.send_crash_reports && !now.enabled);
+            assert_eq!(now.theme, Theme::Ink, "every change applies for this run");
+        }
+        assert!(store.unsaved());
+        let on_disk = PrivacySwitches::read(&dir.join("privacy-switches.json")).unwrap();
+        assert!(
+            !on_disk.share_usage_stats && !on_disk.send_crash_reports,
+            "the offs survive a restart"
+        );
+        // Still locked: the retry fails and keeps waiting.
+        assert!(store.retry_unsaved(&current).unwrap().is_err());
+        assert!(store.unsaved());
+        drop(lock);
+        assert_eq!(fs::read(dir.join("settings.json")).unwrap(), original);
+        assert!(store.retry_unsaved(&current).unwrap().is_ok());
+        assert!(!store.unsaved());
+        assert!(
+            store.retry_unsaved(&current).is_none(),
+            "nothing left to retry"
+        );
+        assert!(
+            !store.reload_pending().unwrap(),
+            "its own save isn't an edit"
+        );
+        assert_eq!(Store::new(dir.clone()).load(), *current.lock().unwrap());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// #86: a failed save that is followed by a hand edit (or a sync client putting the older
+    /// file back) never turns an unsaved off back on.
+    #[cfg(windows)]
+    #[test]
+    fn an_older_file_never_undoes_an_unsaved_off() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = temp_dir("settings-save-failed-edit");
         let store = Store::new(dir.clone());
         let current = Mutex::new(store.load());
         store.save(&current.lock().unwrap()).unwrap();
@@ -1615,19 +1730,47 @@ mod tests {
             .share_mode(0)
             .open(dir.join("settings.json"))
             .unwrap();
-        assert!(store
-            .update(&current, |s| s.share_usage_stats = false)
-            .is_err());
-        drop(lock);
-        let on_disk = PrivacySwitches::read(&dir.join("privacy-switches.json")).unwrap();
-        assert!(on_disk.share_usage_stats, "rolled back with the settings");
-        assert!(current.lock().unwrap().share_usage_stats);
-        // A retry works and sticks.
-        store
-            .update(&current, |s| s.share_usage_stats = false)
+        let updated = store
+            .update(&current, |s| {
+                s.share_usage_stats = false;
+                s.enabled = false;
+            })
             .unwrap();
-        store.update(&current, |s| s.enabled = false).unwrap();
-        assert!(!Store::new(dir.clone()).load().share_usage_stats);
+        assert!(updated.saved.is_err());
+        drop(lock);
+        crate::files::replace(
+            &store.path,
+            br#"{"enabled":true,"shareUsageStats":true,"sendCrashReports":true,"theme":"ink"}"#,
+        )
+        .unwrap();
+        assert!(
+            store.retry_unsaved(&current).is_none(),
+            "the edit goes first"
+        );
+        let (_, next) = store.reload(&current, installed()).unwrap().unwrap();
+        assert!(!next.share_usage_stats && !next.enabled);
+        assert!(next.send_crash_reports);
+        assert_eq!(next.theme, Theme::Ink);
+        assert!(!store.unsaved(), "the reload saved it");
+        assert_eq!(Store::new(dir.clone()).load(), next);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// #86: settings that can never be written are still refused, never kept in memory.
+    #[test]
+    fn settings_too_large_to_save_are_refused() {
+        let dir = temp_dir("settings-too-large");
+        let store = Store::new(dir.clone());
+        let current = Mutex::new(store.load());
+        let before = current.lock().unwrap().clone();
+        let huge = "x".repeat(MAX_SETTINGS_BYTES as usize);
+        assert!(store
+            .update(&current, |s| {
+                s.extra.insert("huge".into(), Value::String(huge));
+            })
+            .is_err());
+        assert_eq!(*current.lock().unwrap(), before);
+        assert!(!store.unsaved());
         fs::remove_dir_all(dir).unwrap();
     }
 
