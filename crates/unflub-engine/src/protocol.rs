@@ -25,6 +25,7 @@ pub use crate::category::AppCategory;
 pub const PROTOCOL: u32 = 2;
 
 /// The app probes every 15 seconds. Leave room for two missed probes and a cold start.
+/// Measured in awake time ([`crate::clock::Awake`]), so sleep doesn't run it out (#228).
 pub const FRAME_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// App to engine.

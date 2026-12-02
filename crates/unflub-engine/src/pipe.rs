@@ -30,6 +30,8 @@ use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::clock::Awake;
+
 use windows::core::{HSTRING, PWSTR};
 use windows::Win32::Foundation::{
     CloseHandle, LocalFree, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_PIPE_BUSY,
@@ -396,7 +398,8 @@ impl Pipe {
                 }
             }
             if timeout.is_some() || cancellation.is_some() {
-                let started = Instant::now();
+                // Awake time, like the wait's own timeout: sleep doesn't count (#228).
+                let started = Awake::now();
                 let failure = loop {
                     if cancellation.is_some_and(Cancellation::is_cancelled) {
                         break Some(io::ErrorKind::ConnectionAborted.into());
