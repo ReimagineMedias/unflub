@@ -85,7 +85,7 @@ function PracticeBox({ onAction }: { onAction: (a: TourAction) => void }) {
 
   return (
     <div className="practice">
-      <div className={`pill${pill ? " show" : ""}${pill?.kind === "asking" ? " asking" : ""}`} style={{ left: 14, top: -34 }} aria-live="polite">
+      <div className={`pill${pill ? " show" : ""}${pill?.kind === "asking" ? " asking" : ""}`} style={{ left: 14, top: -34 }} aria-hidden="true">
         {pill && (
           <>
             <s>{pill.from}</s>
@@ -95,6 +95,7 @@ function PracticeBox({ onAction }: { onAction: (a: TourAction) => void }) {
           </>
         )}
       </div>
+      <p className="sr-only" aria-live="polite">{pill ? t(`tour.pill.${pill.kind}`, { from: pill.from, to: pill.to }) : ""}</p>
       <textarea ref={box} value={text} onChange={() => {}} onKeyDown={onKeyDown} onPaste={(e) => e.preventDefault()}
         onDrop={(e) => e.preventDefault()} placeholder={t("tour.box.placeholder")} aria-label={t("tour.box")}
         spellCheck={false} autoCorrect="off" autoCapitalize="off" rows={3} />

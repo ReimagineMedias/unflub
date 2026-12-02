@@ -23,3 +23,15 @@ test("window strings use contractions and no em dashes", () => {
     assert.doesNotMatch(text, /—/, key);
   }
 });
+
+test("the tour pill is announced in words, not its symbols", () => {
+  for (const kind of ["fixed", "asking", "undone"]) {
+    const text = en[`tour.pill.${kind}`];
+    assert.ok(text, kind);
+    assert.doesNotMatch(text, /[→⌫]/, kind);
+  }
+});
+
+test("labels that only a screen reader hears exist for the add fields and the update dot", () => {
+  for (const key of ["apps.add", "dictionary.words.add", "nav.about.update"]) assert.ok(en[key], key);
+});

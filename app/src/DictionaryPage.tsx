@@ -37,7 +37,7 @@ export function DictionaryPage({ settings, update, flush, onImported }: {
             </div>
           )}
           <ChipList items={words} visibleItems={visible} describe={describe} onChange={(v) => update({ personalWords: v })}
-            placeholder={t("dictionary.words.placeholder")} empty={t(filter && words.length ? "dictionary.words.noMatches" : "dictionary.words.empty")}
+            placeholder={t("dictionary.words.placeholder")} inputLabel={t("dictionary.words.add")} empty={t(filter && words.length ? "dictionary.words.noMatches" : "dictionary.words.empty")}
             normalise={trimWord} single={t("dictionary.words.single")} maxLength={LIMITS.word * 2}
             validate={(value) => !isDictionaryToken(value) ? t("dictionary.words.invalid")
               : words.some((word) => wordKey(word) === wordKey(value)) ? t("dictionary.words.duplicate")

@@ -228,10 +228,12 @@ const X = () => (
   </svg>
 );
 
-export function ChipList({ items, onChange, placeholder, empty, maxLength, normalise = (s) => s.trim(), single, validate, visibleItems = items, describe }: {
+export function ChipList({ items, onChange, placeholder, inputLabel, empty, maxLength, normalise = (s) => s.trim(), single, validate, visibleItems = items, describe }: {
   items: string[];
   onChange: (items: string[]) => void;
   placeholder: string;
+  /** The add field's name: a placeholder alone is gone once you type. */
+  inputLabel: string;
   empty: string;
   maxLength: number;
   normalise?: (s: string) => string;
@@ -277,7 +279,7 @@ export function ChipList({ items, onChange, placeholder, empty, maxLength, norma
         <div className="empty">{empty}</div>
       )}
       <form className="add" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <input ref={field} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={placeholder} maxLength={maxLength} spellCheck={false}
+        <input ref={field} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={placeholder} aria-label={inputLabel} maxLength={maxLength} spellCheck={false}
           aria-invalid={warning ? true : undefined} aria-describedby={warning ? hintId : undefined} />
         <button className="btn" type="submit" disabled={!value || Boolean(warning)}>{t("common.add")}</button>
       </form>

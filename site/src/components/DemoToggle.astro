@@ -6,9 +6,19 @@ interface Props {
   class?: string;
 }
 const { name, class: className } = Astro.props;
+// Spoken in "Pause the …", so a screen reader's list of buttons tells the demos apart.
+const LABELS: Record<string, string> = { hero: "chat demo", undo: "undo demo", settings: "settings demo" };
+const label = LABELS[name] ?? `${name} demo`;
 ---
 
-<button type="button" class:list={["demo-toggle", className]} data-demo-toggle={name} aria-label="Pause animation" hidden></button>
+<button
+  type="button"
+  class:list={["demo-toggle", className]}
+  data-demo-toggle={name}
+  data-demo-label={label}
+  aria-label={`Pause the ${label}`}
+  hidden
+></button>
 
 <style>
   .demo-toggle {
