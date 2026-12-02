@@ -608,7 +608,7 @@ export default function App() {
                   <div className="actions">
                     {selfUpdates ? (
                       <>
-                        <button className="btn" onClick={install}>{t("about.restart")}</button>
+                        <button className="btn" onClick={install}>{t(pending.state === "ready" ? "about.restart" : "about.downloadRestart")}</button>
                         <button className="btn ghost" onClick={() => { setLaterFor(pending.version); reportUsage("update_dismissed"); }}>{t("about.later")}</button>
                       </>
                     ) : source === "portable" ? (
