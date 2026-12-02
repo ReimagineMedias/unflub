@@ -6,7 +6,10 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { parse } from "node-html-parser";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { startServer } from "../scripts/serve.mjs";
+import { SITE as SITE_DATA } from "../src/data/site.ts";
 
 const SITE = "https://unflub.rmgn.net";
 const dist = new URL("../dist/", import.meta.url);
@@ -82,7 +85,7 @@ test("JSON-LD parses and carries the required types", () => {
   assert.equal(app.operatingSystem, "Windows");
   assert.equal(app.applicationCategory, "UtilitiesApplication");
   assert.equal(app.offers.price, "0");
-  assert.equal(app.softwareVersion, "0.1.0");
+  assert.equal(app.softwareVersion, SITE_DATA.version);
   assert.match(app.license, /MIT/);
   assert.ok(app.downloadUrl.startsWith("https://"));
   const faq = home.find((d) => d["@type"] === "FAQPage");
@@ -134,6 +137,7 @@ test("unknown paths get the 404 page with a 404 status", async () => {
   // The 404 status keeps it out of search; indexing is never switched off with noindex.
   assert.equal(doc.querySelector('meta[name="robots"]'), null);
   assert.equal(doc.querySelector('link[rel="canonical"]'), null);
+  assert.equal(doc.querySelector('meta[property="og:url"]'), null, "the 404 has no address of its own");
   assert.equal(doc.querySelectorAll("h1").length, 1);
 });
 
@@ -353,6 +357,14 @@ test("the settings demo is built from the app's own strings", async () => {
     assert.ok(strings.has(text), `demo row "${text}" is not in app/src/i18n/en.ts`);
   }
   assert.ok(demo.text.includes(`unflub ${site.version}`), "About shows SITE.version");
+});
+
+test("the site's version is kept with the app's by scripts/bump-version.mjs", () => {
+  // Throws (non-zero exit) when site.ts and the app disagree on a stable version, or site.ts holds a pre-release.
+  const script = fileURLToPath(new URL("../../scripts/bump-version.mjs", import.meta.url));
+  const out = execFileSync(process.execPath, [script, "--check"], { encoding: "utf8" });
+  const line = out.split("\n").find((l) => l.startsWith("site/src/data/site.ts")) ?? "";
+  assert.equal(line.split(/\s+/)[1], SITE_DATA.version, "bump-version.mjs reads the site's version");
 });
 
 test("the site says unflub fixes English for now, and how to get past SmartScreen", () => {

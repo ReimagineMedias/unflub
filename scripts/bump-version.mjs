@@ -7,6 +7,8 @@
 //
 // Files: Cargo.toml ([workspace.package]), Cargo.lock (workspace crates), app/src-tauri/tauri.conf.json,
 // app/package.json and app/package-lock.json. Edits are textual so formatting stays as it is.
+// The site's version (site/src/data/site.ts, shown on unflub.rmgn.net) follows stable versions only: a pre-release
+// leaves it on the last stable version, and --check then only requires it to be a stable version.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -28,6 +30,8 @@ const files = [
   },
   { path: "app/src-tauri/tauri.conf.json", pattern: /^(\s*"version": ")([^"]+)(")/m },
   { path: "app/package.json", pattern: /^(\s*"version": ")([^"]+)(")/m },
+  // The site advertises what everyone gets, so betas never change it.
+  { path: "site/src/data/site.ts", pattern: /^(\s*version: ")([^"]+)(")/m, stableOnly: true },
   {
     // The root project's version appears twice: at the top and under packages[""].
     path: "app/package-lock.json",
@@ -63,8 +67,12 @@ const wanted = (check ? args[1] : args[0])?.replace(/^v/, "");
 if (!check && !wanted) usage();
 if (wanted && !SEMVER.test(wanted)) usage(`not a semver version: ${wanted}`);
 
+const isPrerelease = (v) => /^\d+\.\d+\.\d+-/.test(v);
+
 let ok = true;
 const rows = [];
+/** stableOnly files, checked after the others are known: [path, versions found]. */
+const stableRows = [];
 for (const file of files) {
   const full = join(root, file.path);
   const text = readFileSync(full, "utf8");
@@ -75,17 +83,31 @@ for (const file of files) {
     continue;
   }
   if (check) {
-    rows.push([file.path, [...new Set(found)].join(", ")]);
+    (file.stableOnly ? stableRows : rows).push([file.path, [...new Set(found)].join(", ")]);
+    continue;
+  }
+  if (file.stableOnly && isPrerelease(wanted)) {
+    stableRows.push([file.path, `${[...new Set(found)].join(", ")} (stable versions only, unchanged)`]);
     continue;
   }
   writeFileSync(full, setVersion(file, text, wanted));
-  rows.push([file.path, `${[...new Set(found)].join(", ")} -> ${wanted}`]);
+  (file.stableOnly ? stableRows : rows).push([file.path, `${[...new Set(found)].join(", ")} -> ${wanted}`]);
 }
 
-for (const [path, v] of rows) console.log(`${path.padEnd(32)} ${v}`);
+for (const [path, v] of [...rows, ...stableRows]) console.log(`${path.padEnd(32)} ${v}`);
 
 if (check) {
   const all = new Set(rows.flatMap(([, v]) => v.split(", ")));
+  const app = all.size === 1 ? [...all][0] : null;
+  for (const [path, v] of stableRows) {
+    if (isPrerelease(v)) {
+      console.error(`${path} says ${v}: it shows stable versions only`);
+      ok = false;
+    } else if (app && !isPrerelease(app) && v !== app) {
+      console.error(`${path} says ${v}, the app ${app}. Run: node scripts/bump-version.mjs ${app}`);
+      ok = false;
+    }
+  }
   if (all.size !== 1) {
     console.error(`versions disagree: ${[...all].join(", ")}. Run: node scripts/bump-version.mjs <version>`);
     ok = false;
