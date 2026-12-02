@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { readableAccent, systemTourKeyAccent } from "./accentContrast";
 import {
   answerCrashReport, appInfo, appVersion, checkForUpdates, crashReportPending, dismissMessage, getSettings, inTauri,
@@ -116,6 +116,18 @@ function Banners({ crash, onCrash, interference, update, autoUpdate, onInstall, 
         </div>
       )}
     </div>
+  );
+}
+
+/** Open while a single engine is in use; after that it stays as the user left it, so choosing Both
+ * inside it doesn't fold it shut. */
+function Advanced({ initiallyOpen, children }: { initiallyOpen: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(initiallyOpen);
+  return (
+    <details className="exact" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{t("correction.advanced")}</summary>
+      <div className="exact-body card">{children}</div>
+    </details>
   );
 }
 
@@ -435,19 +447,16 @@ export default function App() {
                   ]} />
               </Row>
             </div>
-            <details className="exact" open={singleEngine || undefined}>
-              <summary>{t("correction.advanced")}</summary>
-              <div className="exact-body">
-                <Row label={t("correction.single")} hint={t("correction.single.hint")}>
-                  <Segmented<EngineMode | "off"> label={t("correction.single")} value={singleEngine ? s.mode : "off"}
-                    onChange={(v) => update({ mode: v === "off" ? "both" : v })} options={[
-                      { value: "off", label: t("correction.single.off"), title: t("correction.single.off.tip") },
-                      { value: "system-only", label: t("correction.single.system", { system: systemName }), title: t("correction.single.system.tip", { system: systemName }) },
-                      { value: "bundled-only", label: t("correction.single.bundled"), title: t("correction.single.bundled.tip") },
-                    ]} />
-                </Row>
-              </div>
-            </details>
+            <Advanced initiallyOpen={singleEngine}>
+              <Row stack label={t("correction.single")} hint={t("correction.single.hint")}>
+                <Segmented<EngineMode | "off"> label={t("correction.single")} value={singleEngine ? s.mode : "off"}
+                  onChange={(v) => update({ mode: v === "off" ? "both" : v })} options={[
+                    { value: "off", label: t("correction.single.off"), title: t("correction.single.off.tip") },
+                    { value: "system-only", label: t("correction.single.system", { system: systemName }), title: t("correction.single.system.tip", { system: systemName }) },
+                    { value: "bundled-only", label: t("correction.single.bundled"), title: t("correction.single.bundled.tip") },
+                  ]} />
+              </Row>
+            </Advanced>
           </>
         )}
 
