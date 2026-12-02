@@ -33,7 +33,7 @@ in, and trim this draft to whatever fields the form asks for.
 > editors it fixes comments and leaves camelCase, snake_case, paths and anything in backticks alone.
 >
 > Nothing you type leaves your computer. It checks for updates daily without an ID. Anonymous usage counts
-> and crash reports are on by default, with a choice on first run and a switch in Settings.
+> and crash reports are on by default, with a switch for each in Settings > Privacy.
 >
 > Free and open source under the MIT license. Windows now, macOS and Linux next. English only for now.
 

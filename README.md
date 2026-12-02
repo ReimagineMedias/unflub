@@ -51,7 +51,7 @@ updates and the rest without ever seeing a key. See
   list of releases as everyone else (`User-Agent: unflub/<version>`, nothing more) and decides on
   your computer whether an update applies. The random number from 0 to 99 that lets new releases
   reach a few people first is drawn again for each version and never leaves your computer. No ID.
-- **Usage stats and crash reports are on by default, and you choose on first run.** Once a day:
+- **Usage stats and crash reports are on by default.** Once a day:
   how many fixes and undos, which settings, how fast, how often it crashed. Crash reports say
   where in unflub's code it crashed and list the program files loaded at the time, with your
   home folder replaced by `~` in every path. They hold no user or computer name and no text you

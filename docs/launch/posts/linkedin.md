@@ -29,7 +29,7 @@ A few things I cared about:
 It's light. About 0.1 ms to decide on a word, about 20 MB of memory, and nothing while you're not typing.
 
 It's private. Nothing you type leaves your computer. It checks for updates once a day without an ID, and
-anonymous usage counts and crash reports are on unless you turn them off on first run.
+anonymous usage counts and crash reports are on unless you turn them off in Settings > Privacy.
 
 It stays out of the way. Code, passwords and terminals are left alone, and every setting is visible. There
 are no hidden ones.

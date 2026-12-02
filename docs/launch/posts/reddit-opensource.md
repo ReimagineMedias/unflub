@@ -34,7 +34,7 @@ It works in any app, it runs offline, and it's MIT.
 Why open source matters for this one: it's a keyboard hook, and you shouldn't run one you can't read. Nothing
 you type leaves the computer. The part that reads keys runs as its own process with no network code, and CI
 fails if someone adds any. The app does check for updates daily, and anonymous usage counts and crash reports
-are on by default with a choice on first run. The README has the exact list of what is sent.
+are on by default, with a switch for each in Settings > Privacy. The README has the exact list of what is sent.
 
 How it works, briefly: a Rust engine runs inside the keyboard hook with a 1 ms budget per key. The Windows
 spell checker says whether a word is wrong, a bundled SymSpell-style index finds candidates, and it only fixes

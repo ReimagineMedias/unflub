@@ -104,7 +104,7 @@ laptop.
 How it is different from what you may already use: Grammarly checks grammar and tone, online. Windows' own
 autocorrect only works in some apps. unflub only fixes typos, but it does that everywhere, offline, in about
 0.1 ms, and it is free and open source under MIT. Nothing you type leaves your computer. The app does check
-for updates daily and sends anonymous usage counts and crash reports unless you say no on first run. The
+for updates daily and sends anonymous usage counts and crash reports unless you turn them off in Settings > Privacy. The
 privacy page lists exactly what goes out.
 
 It is Windows only for now, and English only. macOS and Linux are next on the same engine. The installer
