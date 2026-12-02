@@ -8,7 +8,7 @@ use std::{
     io::{self, Read},
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError},
-    time::SystemTime,
+    time::{Duration, Instant, SystemTime},
 };
 
 /// The settings file's format. Bump it and add a step to `migrations.rs` whenever a change needs
@@ -478,6 +478,16 @@ struct FileState {
     /// A save failed and memory holds settings the file doesn't: [`Store::retry_unsaved`]
     /// keeps trying.
     unsaved: bool,
+    /// Retries that failed since the last change, and when the next one is due
+    /// ([`retry_delay`]).
+    retries_failed: u32,
+    retry_at: Option<Instant>,
+}
+
+/// How long to wait before retrying a failed save, after `failed` retries: 2 s, doubling, at
+/// most 5 minutes.
+pub fn retry_delay(failed: u32) -> Duration {
+    Duration::from_secs(2u64 << failed.min(8)).min(Duration::from_secs(300))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -835,7 +845,10 @@ impl Store {
             // Settings that can never be written (too large) are refused, not kept.
             Err(e) if e.kind() == io::ErrorKind::InvalidData => return Err(e),
             Err(e) => {
+                // A new change starts the retries over.
                 file.unsaved = true;
+                file.retries_failed = 0;
+                file.retry_at = Some(Instant::now() + retry_delay(0));
                 Err(e)
             }
             Ok(()) => Ok(()),
@@ -849,18 +862,35 @@ impl Store {
         self.lock().unsaved
     }
 
-    /// Try again to write what memory holds after a failed save. `None` when nothing waits, or
-    /// while a hand edit of the file waits to be reloaded or fixed (that reload saves it too).
-    pub fn retry_unsaved(&self, current: &Mutex<Settings>) -> Option<io::Result<()>> {
+    /// Try again to write what memory holds after a failed save, once the retry is due at
+    /// `now` ([`retry_delay`] after the last try); `None` for `now` tries at once (quitting).
+    /// Returns `None` when nothing waits or it isn't due, or while a hand edit of the file waits
+    /// to be reloaded or fixed (that reload saves it too).
+    pub fn retry_unsaved(
+        &self,
+        current: &Mutex<Settings>,
+        now: Option<Instant>,
+    ) -> Option<io::Result<()>> {
         let mut file = self.lock();
         if !file.unsaved || file.invalid_edit {
             return None;
+        }
+        if let (Some(now), Some(at)) = (now, file.retry_at) {
+            if now < at {
+                return None;
+            }
         }
         if !file.unreadable && stamp(&self.path).ok()? != file.seen {
             return None;
         }
         let settings = current.lock().unwrap().clone();
-        Some(self.write(&mut file, &settings, true))
+        let written = self.write(&mut file, &settings, true);
+        if written.is_err() {
+            file.retries_failed = file.retries_failed.saturating_add(1);
+            let from = now.unwrap_or_else(Instant::now);
+            file.retry_at = Some(from + retry_delay(file.retries_failed));
+        }
+        Some(written)
     }
 
     pub fn reload_pending(&self) -> io::Result<bool> {
@@ -936,6 +966,25 @@ impl Store {
         Ok(Some((prev, next)))
     }
 
+    /// Never replace a file we couldn't read without a copy of it.
+    fn back_up_unreadable(&self, file: &mut FileState) -> io::Result<()> {
+        if !file.unreadable {
+            return Ok(());
+        }
+        match self.back_up(|from, to| fs::copy(from, to).map(drop)) {
+            Ok(to) => eprintln!("settings: the unreadable file is kept as {}", to.display()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(io::Error::new(
+                    e.kind(),
+                    format!("settings.json can't be read or backed up, so it isn't replaced ({e})"),
+                ))
+            }
+        }
+        file.unreadable = false;
+        Ok(())
+    }
+
     /// `applies`: memory takes `settings` even if the write fails, so the privacy switches file
     /// keeps them too.
     fn write(&self, file: &mut FileState, settings: &Settings, applies: bool) -> io::Result<()> {
@@ -947,23 +996,9 @@ impl Store {
         if bytes.len() as u64 > MAX_SETTINGS_BYTES {
             return Err(invalid("settings.json exceeds 8 MiB."));
         }
-        if file.unreadable {
-            // Never replace a file we couldn't read without a copy of it.
-            match self.back_up(|from, to| fs::copy(from, to).map(drop)) {
-                Ok(to) => eprintln!("settings: the unreadable file is kept as {}", to.display()),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => {
-                    return Err(io::Error::new(
-                        e.kind(),
-                        format!(
-                            "settings.json can't be read or backed up, so it isn't replaced ({e})"
-                        ),
-                    ))
-                }
-            }
-            file.unreadable = false;
-        }
-        // First, so the file can't say "on" while this still says "off" from before.
+        // First, so the file can't say "on" while this still says "off" from before, and so an
+        // off that applies in memory survives a restart even when settings.json can't be
+        // backed up or written.
         let before = file.switches;
         let switches = PrivacySwitches::of(settings);
         if file.switches != Some(switches) {
@@ -972,10 +1007,14 @@ impl Store {
                 Err(e) => eprintln!("settings: can't save the privacy switches: {e}"),
             }
         }
-        let written = crate::files::replace(&self.path, &bytes);
+        let written = self
+            .back_up_unreadable(file)
+            .and_then(|()| crate::files::replace(&self.path, &bytes));
         if written.is_ok() {
             file.seen = stamp(&self.path).ok().flatten();
             file.unsaved = false;
+            file.retries_failed = 0;
+            file.retry_at = None;
         }
         if written.is_err() && !applies && file.switches != before {
             // The settings didn't change, so neither do the switches: the file must keep
@@ -1556,13 +1595,13 @@ mod tests {
             .unwrap()
             .saved
             .is_err());
-        assert!(store.retry_unsaved(&current).unwrap().is_err());
+        assert!(store.retry_unsaved(&current, None).unwrap().is_err());
         drop(lock);
         assert_eq!(
             fs::read_to_string(dir.join("settings.json")).unwrap(),
             original
         );
-        assert!(store.retry_unsaved(&current).unwrap().is_ok());
+        assert!(store.retry_unsaved(&current, None).unwrap().is_ok());
         assert!(!Store::new(dir.clone()).load().enabled);
         let kept = backups(&dir);
         assert_eq!(kept.len(), 1);
@@ -1697,15 +1736,22 @@ mod tests {
             !on_disk.share_usage_stats && !on_disk.send_crash_reports,
             "the offs survive a restart"
         );
-        // Still locked: the retry fails and keeps waiting.
-        assert!(store.retry_unsaved(&current).unwrap().is_err());
+        // Retries back off: not before 2 s, then (still locked) not before 4 s more.
+        let start = Instant::now();
+        assert!(store.retry_unsaved(&current, Some(start)).is_none());
+        let first = start + retry_delay(0);
+        assert!(store.retry_unsaved(&current, Some(first)).unwrap().is_err());
         assert!(store.unsaved());
+        assert!(store
+            .retry_unsaved(&current, Some(first + retry_delay(0)))
+            .is_none());
         drop(lock);
         assert_eq!(fs::read(dir.join("settings.json")).unwrap(), original);
-        assert!(store.retry_unsaved(&current).unwrap().is_ok());
+        let second = first + retry_delay(1);
+        assert!(store.retry_unsaved(&current, Some(second)).unwrap().is_ok());
         assert!(!store.unsaved());
         assert!(
-            store.retry_unsaved(&current).is_none(),
+            store.retry_unsaved(&current, None).is_none(),
             "nothing left to retry"
         );
         assert!(
@@ -1745,7 +1791,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            store.retry_unsaved(&current).is_none(),
+            store.retry_unsaved(&current, None).is_none(),
             "the edit goes first"
         );
         let (_, next) = store.reload(&current, installed()).unwrap().unwrap();
@@ -1754,6 +1800,43 @@ mod tests {
         assert_eq!(next.theme, Theme::Ink);
         assert!(!store.unsaved(), "the reload saved it");
         assert_eq!(Store::new(dir.clone()).load(), next);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// #86: failed retries wait 2 s, doubling, at most 5 minutes.
+    #[test]
+    fn save_retries_back_off() {
+        let secs: Vec<u64> = (0..12).map(|n| retry_delay(n).as_secs()).collect();
+        assert_eq!(secs, [2, 4, 8, 16, 32, 64, 128, 256, 300, 300, 300, 300]);
+        assert_eq!(retry_delay(u32::MAX), Duration::from_secs(300));
+    }
+
+    /// #86 review: a file another program held at startup (#87) can't be backed up, so it isn't
+    /// replaced, but an off still reaches the privacy switches file and survives a restart.
+    #[cfg(windows)]
+    #[test]
+    fn an_off_survives_a_restart_while_the_file_cant_be_backed_up() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = temp_dir("settings-locked-optout");
+        Store::new(dir.clone()).save(&Settings::default()).unwrap();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(dir.join("settings.json"))
+            .unwrap();
+        let store = Store::new(dir.clone());
+        let current = Mutex::new(store.load());
+        assert!(current.lock().unwrap().share_usage_stats);
+        let updated = store
+            .update(&current, |s| {
+                s.share_usage_stats = false;
+                s.send_crash_reports = false;
+            })
+            .unwrap();
+        assert!(updated.saved.is_err(), "no backup, so no write");
+        let restarted = Store::new(dir.clone()).load();
+        assert!(!restarted.share_usage_stats && !restarted.send_crash_reports);
+        drop(lock);
         fs::remove_dir_all(dir).unwrap();
     }
 

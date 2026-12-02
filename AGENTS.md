@@ -151,7 +151,8 @@ Repo is private until v0.1, then flipped public.
   in `Settings::extra`. The usage-stats and crash-report switches are also kept in `privacy-switches.json`; an off in
   either file wins, so a corrupt or downgraded settings.json never turns telemetry back on (#134). A save whose file
   write fails still applies in memory (`Updated::saved` is the error), the window shows `settings.unsaved`, and the
-  watch loop retries every 2 s (`Store::retry_unsaved`, #86). Only settings,
+  watch loop retries off the main thread from 2 s doubling to 5 min (`retry_delay`), and once more on quit (#86).
+  privacy-switches.json is written before the unreadable-file backup, so an off survives even when that fails. Only settings,
   privacy switches and crash files are in `%APPDATA%` (roaming); stats, undo counts, usage, install facts, rollout bucket, update stamp
   and manifest cache are in `%LOCALAPPDATA%\ca.rmgn.unflub` (`files::MACHINE_STATE`, moved once at startup, #120). All window strings are in `app/src/i18n/en.ts` (`t()`), tray strings in `strings.rs`. External
   links only via `<ExternalLink>` / tauri-plugin-opener (scoped to github.com and unflub.rmgn.net); a cargo test fails

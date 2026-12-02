@@ -700,13 +700,20 @@ fn watch_settings(app: AppHandle) {
                 ),
             }
             if state.store.unsaved() {
-                queue_ui_refresh(&app, |app| {
-                    let state = app.state::<AppState>();
-                    if let Some(Ok(())) = state.store.retry_unsaved(&state.settings) {
-                        eprintln!("settings: saved after an earlier failure");
-                        note_save(app, &Ok(()));
-                    }
-                });
+                // Off the main thread: a retry creates, flushes and replaces a file. It backs off
+                // from 2 s to 5 min (`settings::retry_delay`); the next change tries at once.
+                let handle = app.clone();
+                let retried = tauri::async_runtime::spawn_blocking(move || {
+                    let state = handle.state::<AppState>();
+                    state
+                        .store
+                        .retry_unsaved(&state.settings, Some(std::time::Instant::now()))
+                })
+                .await;
+                if let Ok(Some(Ok(()))) = retried {
+                    eprintln!("settings: saved after an earlier failure");
+                    note_save(&app, &Ok(()));
+                }
             }
         }
     });
@@ -925,6 +932,12 @@ fn stop_on_exit(app: &AppHandle) {
         state
             .stopping
             .store(true, std::sync::atomic::Ordering::Relaxed);
+        // Last chance for settings a failed save kept in memory (learned words, #86).
+        if let Some(Err(e)) = state.store.retry_unsaved(&state.settings, None) {
+            eprintln!(
+                "settings: still can't save on quit, changes since the failure are lost: {e}"
+            );
+        }
     }
     stop_engine(app);
 }
