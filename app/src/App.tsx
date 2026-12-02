@@ -11,6 +11,7 @@ import { ReleaseNotes } from "./ReleaseNotes";
 import { t, type StringKey } from "./i18n";
 import { LINKS, isExternalUrl } from "./links";
 import { PillPreview } from "./PillPreview";
+import { powerState } from "./powerState";
 import { PrivacyPage } from "./PrivacyPage";
 import { DictionaryPage } from "./DictionaryPage";
 import { CrashReportPreview } from "./ReportPreview";
@@ -363,6 +364,7 @@ export default function App() {
   const mainMode = MAIN_MODES.find((m) => m.value === s.mode);
   const singleEngine = s.mode === "system-only" || s.mode === "bundled-only";
 
+  const power = powerState({ enabled: s.enabled, paused: controls.paused, interference });
   const changeAutocorrect = (enabled: boolean) => {
     if (enabled && controls.paused) void resumeAutocorrect();
     else update({ enabled });
@@ -380,7 +382,7 @@ export default function App() {
           </button>
         ))}
         <div className="spacer" />
-        <PowerSwitch checked={s.enabled && !controls.paused} onChange={changeAutocorrect} />
+        <PowerSwitch state={power} onChange={changeAutocorrect} />
       </nav>
 
       <main>
@@ -394,7 +396,8 @@ export default function App() {
             <h1>{t("general.title")}</h1>
             <p className="lead">{t("general.lead")}</p>
             <div className="card">
-              <Row label={t("general.autocorrect")} hint={t(controls.paused ? "general.autocorrect.paused" : "general.autocorrect.hint")}>
+              <Row label={t("general.autocorrect")} hint={t(controls.paused ? "general.autocorrect.paused"
+                : power === "self-paused" ? "general.autocorrect.selfPaused" : "general.autocorrect.hint")}>
                 <Switch label={t("general.autocorrect")} checked={s.enabled && !controls.paused} onChange={changeAutocorrect} />
               </Row>
               {look.platform === "windows" && (

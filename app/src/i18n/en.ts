@@ -16,6 +16,9 @@ export const en = {
   "nav.about": "About",
   "status.on": "Fixing typos",
   "status.paused": "Paused",
+  // unflub paused itself (another app interferes with keyboard input), as the tray says.
+  "status.selfPaused": "Paused by itself",
+  "status.selfPaused.label": "Autocorrect, paused by itself",
 
   // Tour (first run, and from the tray or About)
   "tour.step": "Step {n} of {total}",
@@ -54,6 +57,7 @@ export const en = {
   "general.autocorrect": "Autocorrect",
   "general.autocorrect.hint": "Also in the tray menu. While paused, unflub doesn't read your keys at all.",
   "general.autocorrect.paused": "Temporarily paused. Turn autocorrect on to resume now.",
+  "general.autocorrect.selfPaused": "Paused by itself for now. It starts again on its own once the other app stops.",
   "general.shortcut": "Pause shortcut",
   "general.shortcut.hint": "Off by default. Try Ctrl+Shift+U, or leave it blank to turn it off.",
   "general.shortcut.off": "Off",
