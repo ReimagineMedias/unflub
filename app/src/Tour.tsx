@@ -109,8 +109,8 @@ export function Tour({ settings: s, info, update, onClose }: {
   settings: Settings;
   info: AppInfo | null;
   update: (patch: Partial<Settings>) => void;
-  /** Saves `onboarded` on the first run; false when that failed and the tour stays open. */
-  onClose: () => Promise<boolean>;
+  /** Saves `onboarded` on the first run; `closed` false when that failed and the tour stays open. */
+  onClose: () => Promise<{ closed: boolean; saved: boolean }>;
 }) {
   const [step, setStep] = useState(1);
   const [fixed, setFixed] = useState(false);
@@ -145,9 +145,13 @@ export function Tour({ settings: s, info, update, onClose }: {
     if (!firstRun.current) reportUsage("tour_replay");
   }, []);
 
+  // Continue is off while the first run saves, so a second click can't count as another failure.
+  const [finishing, setFinishing] = useState(false);
   const done = async () => {
-    if (!await onClose()) return;
-    if (firstRun.current) reportUsage(skipped ? "tour_skipped" : "tour_completed");
+    setFinishing(true);
+    const { closed, saved } = await onClose();
+    if (!closed) setFinishing(false);
+    if (saved && firstRun.current) reportUsage(skipped ? "tour_skipped" : "tour_completed");
   };
 
   return (
@@ -216,7 +220,7 @@ export function Tour({ settings: s, info, update, onClose }: {
             {step < STEPS && <button className="btn ghost" onClick={() => { setSkipped(true); go(STEPS); }}>{t("tour.skip")}</button>}
             {step < STEPS
               ? <button className="btn" disabled={(step === 1 && !fixed) || (step === 2 && !undone)} onClick={() => go(step + 1)}>{t("tour.next")}</button>
-              : <button className="btn" onClick={() => void done()}>{t(s.onboarded ? "tour.done" : "tour.continue")}</button>}
+              : <button className="btn" disabled={finishing} onClick={() => void done()}>{t(s.onboarded ? "tour.done" : "tour.continue")}</button>}
           </div>
         </div>
         {step === STEPS && !s.onboarded && (

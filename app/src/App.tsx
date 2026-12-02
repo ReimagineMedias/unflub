@@ -187,6 +187,9 @@ export default function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [touring, setTouring] = useState(() => new URLSearchParams(window.location.search).get("page") === "tour");
+  /** The first-run tour closed although `onboarded` didn't save: not shown again this session. */
+  const [tourDropped, setTourDropped] = useState(false);
+  const tourSaveFailures = useRef(0);
   const autocorrectHint = useId();
   const saveTimer = useRef<number | undefined>(undefined);
   /** What the window shows, as of the last change (state may not have rendered it yet). */
@@ -349,12 +352,19 @@ export default function App() {
   };
 
   /** The first run stays on the tour while `onboarded` saves, so a failed save shows its banner
-   * there and the tour isn't remounted at step 1. */
-  const closeTour = () => finishTour(latest.current?.onboarded ? null : () => {
-    setTouring(true);
-    update({ onboarded: true });
-    return flush();
-  }, () => setTouring(false));
+   * there and the tour isn't remounted at step 1. A second failure closes it, banner kept. */
+  const closeTour = async () => {
+    const result = await finishTour(latest.current?.onboarded ? null : () => {
+      setTouring(true);
+      update({ onboarded: true });
+      return flush();
+    }, () => {
+      setTouring(false);
+      if (!latest.current?.onboarded) setTourDropped(true);
+    }, tourSaveFailures.current);
+    if (!result.saved) tourSaveFailures.current += 1;
+    return result;
+  };
 
   if (!settings) return null;
   const s = settings;
@@ -364,7 +374,7 @@ export default function App() {
       {saveError && <p className="banner" role="alert">{t("settings.saveError", { message: saveError })}</p>}
     </>
   );
-  if (!s.onboarded || touring) {
+  if ((!s.onboarded && !tourDropped) || touring) {
     return (
       <div className="shell single">
         <main>
