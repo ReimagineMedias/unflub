@@ -76,3 +76,9 @@ test("the struck word on the Undo? pill reads at 4.5:1", () => {
     assert.ok((hi + 0.05) / (lo + 0.05) >= 4.5, selector);
   }
 });
+
+// A segment beside its label must not wrap at 680 px (Light or dark).
+test("a segment beside its label keeps its width", () => {
+  assert.equal(declarations(".row > .seg-group").flex, "none");
+  assert.equal(declarations(".row:has(> .seg-group) > .label")["min-width"], "0");
+});
