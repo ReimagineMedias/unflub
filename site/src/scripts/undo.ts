@@ -1,7 +1,7 @@
 import { Clock, Typer, parseScript, reducedMotion } from "./typer";
 import { DemoControl } from "./demo";
 
-/** "Backspace means no": fix, undo, remember. The numbered steps follow along. */
+/** "Backspace means no": fix, undo, and once the same fix is undone twice, remember. The numbered steps follow along. */
 const win = document.querySelector<HTMLElement>("[data-undo]");
 const field = win?.querySelector<HTMLElement>(".field");
 const toast = win?.querySelector<HTMLElement>(".toast");
@@ -29,10 +29,11 @@ if (win && field && toast && !reducedMotion()) {
       step(-1);
       typer.clear();
       await clock.wait(900);
+      // The same fix undone twice: only after the second undo does the word go into Your words.
       await typer.play(parseScript(field.dataset["a"] ?? ""));
+      await typer.play(parseScript(field.dataset["b"] ?? ""));
       toast.classList.add("show");
       step(2);
-      await typer.play(parseScript(field.dataset["b"] ?? ""));
       await clock.wait(3200);
     }
   };

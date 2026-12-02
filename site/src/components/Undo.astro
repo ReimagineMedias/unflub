@@ -5,8 +5,8 @@ import Pill from "./Pill.astro";
 
 const steps = [
   { title: "unflub fixes a word", text: "You type a name it doesn't know, and it changes it like any other typo." },
-  { title: "You press Backspace", text: "Right after a fix, Backspace puts your word back instead of deleting a letter." },
-  { title: "It remembers", text: "That word goes into Your words, and unflub leaves it alone from then on." },
+  { title: "You press Backspace twice", text: "Right after a fix, the first Backspace asks \"Undo?\" and the second puts your word back." },
+  { title: "It remembers", text: "Undo the same fix twice and unflub stops making it. The word goes into Your words." },
 ];
 ---
 
@@ -14,19 +14,22 @@ const steps = [
   <div class="wrap">
     <header class="section-head center">
       <h2 id="undo-title" class="chapter">Backspace means no.</h2>
-      <p class="lead">Wrong fix? Press Backspace once. Your word comes back, and unflub learns it.</p>
+      <p class="lead">
+        Wrong fix? Press Backspace twice right after it and your word comes back. Undo the same fix twice and unflub stops making
+        it.
+      </p>
     </header>
 
     <Window
       title="Notes"
       class="notes"
       data-undo
-      label="A notes app. Ines is typed and changed to Ones. Backspace restores Ines, the capsule says undone, and Ines is added to Your words. Typed again, Ines is left alone."
+      label="A notes app. Ines is typed and changed to Ones. Backspace twice restores Ines, and the capsule says undone. Ines is typed again, changed again and undone again, and after that second undo Ines is added to Your words."
     >
       <div class="doc">
         <p class="doc-title">Friday</p>
-        <div class="field" data-a="Lunch with {Ines|Ones|undo} " data-b="on Friday? Ines found the place.">
-          <span class="ink">Lunch with <span class="fx">Ines<Pill from="Ones" to="Ines" undone /></span> on Friday? Ines found the place.</span>
+        <div class="field" data-a="Lunch with {Ines|Ones|undo} on Friday? " data-b="{Ines|Ones|undo} found the place.">
+          <span class="ink">Lunch with Ines on Friday? <span class="fx">Ines<Pill from="Ones" to="Ines" undone /></span> found the place.</span>
           <span class="pill" aria-hidden="true"></span>
         </div>
       </div>

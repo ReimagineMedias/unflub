@@ -11,8 +11,8 @@ nothing you type leaves your computer.
 On a phone, a fast typo fixes itself. On a desktop, it gets a red underline and waits for you.
 unflub fixes the word the moment you finish it, in the apps you write in: chat, browser, email,
 editor. Terminals, password managers and password fields are left alone by default (the list is
-under Settings > Apps). Press Backspace right after a fix to put your word back, and unflub
-remembers.
+under Settings > Apps). Press Backspace twice right after a fix and your word comes back. Undo the
+same fix twice and unflub stops making it.
 
 - **Fast.** Native Rust. Corrections are decided inside the keyboard hook in microseconds.
 - **Private.** No accounts and nothing you type ever leaves your computer. See
