@@ -8,6 +8,9 @@
 // - #201: no page makes the window itself scroll, at 880x620 and at the 680x520 minimum.
 // - #205: Advanced on Correction stays open after choosing Both.
 // - #218: opening Stats moves focus to its title, and a failed load shows a message.
+// - Pseudo-locale: with every word in the page 40% longer, nothing in a card or banner runs past its
+//   edge at 680x520 (buttons and tags don't wrap, and cards clip what overflows). PSEUDO_STRETCH=3
+//   makes every page fail, which shows the check can see an overflow.
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -83,6 +86,24 @@ try {
       const { scroll, inner } = await evaluate("return { scroll: document.documentElement.scrollHeight, inner: innerHeight };");
       check(scroll <= inner, `#201 ${query} at ${size.join("x")}: window ${scroll} px tall for a ${inner} px view`);
     }
+  }
+
+  // Pad each word by 40% (at least one character), as a longer translation would, then look for
+  // anything wider than its card, banner or row.
+  const pseudo = `
+    const walker = document.createTreeWalker(document.querySelector("main"), NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement.closest("input, textarea, .sr-only")) continue;
+      node.textContent = node.textContent.split(" ").map((w) => (w ? w + "~".repeat(Math.ceil(w.length * STRETCH)) : w)).join(" ");
+    }
+    await new Promise((r) => setTimeout(r, 100));
+    return [...document.querySelectorAll("main .card, main .banner, main .row, main")]
+      .filter((el) => el.scrollWidth > el.clientWidth + 1)
+      .map((el) => el.className || el.tagName.toLowerCase());`.replace("STRETCH", process.env.PSEUDO_STRETCH ?? "0.4");
+  for (const query of [...pages.map((p) => `page=${p}`), ...extras]) {
+    await open(query, [680, 520]);
+    const overflowing = await evaluate(pseudo);
+    check(overflowing.length === 0, `pseudo-locale ${query} at 680x520: ${overflowing.length ? `overflows in ${[...new Set(overflowing)].join(", ")}` : "nothing overflows"}`);
   }
 
   await open("page=correction");
