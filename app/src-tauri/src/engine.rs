@@ -85,7 +85,11 @@ pub enum Observed {
     /// Counts and timings from the engine for the usage stats.
     UsageCounts(crate::usage::EngineCounts),
     /// The engine process ended without being asked to. It is restarted with backoff.
-    EngineCrashed,
+    /// `panicked`: it exited with the panic code ([`panicked`]). An engine we ended because it
+    /// stopped answering, or one that quit on its own (a failed handshake), did not crash.
+    EngineCrashed {
+        panicked: bool,
+    },
     /// The engine paused itself because its injected input stopped coming back (another
     /// program is interfering with keyboard input), or (`!active`) it works again.
     InputInterference {
@@ -199,6 +203,14 @@ pub fn backoff(failures: u32) -> Duration {
     const MAX: Duration = Duration::from_secs(5 * 60);
     let shift = failures.saturating_sub(1).min(16);
     Duration::from_secs(1u64 << shift).min(MAX)
+}
+
+/// `unflub-engine`'s exit code after a panic (`crash::PANIC_EXIT` in that binary).
+const PANIC_EXIT: i32 = 101;
+
+/// Did the engine end with a panic, going by its exit code?
+pub fn panicked(exit_code: Option<i32>) -> bool {
+    exit_code == Some(PANIC_EXIT)
 }
 
 /// A run at least this long counts as healthy: the next crash starts the backoff over.
@@ -579,7 +591,7 @@ mod host {
             if let Some(reader) = running.reader.take() {
                 let _ = reader.join();
             }
-            (self.observer)(Observed::EngineCrashed);
+            (self.observer)(Observed::EngineCrashed { panicked: false });
             self.failures = failures_after(self.failures, running.started.elapsed());
             self.schedule_restart();
         }
@@ -780,13 +792,12 @@ mod host {
                 let _ = reader.join();
             }
             let crashed = status.is_none_or(|s| !s.success());
-            diagnostics::record(
-                status
-                    .and_then(|s| s.code())
-                    .map_or(Event::EngineTerminated, Event::EngineExit),
-            );
+            let code = status.and_then(|s| s.code());
+            diagnostics::record(code.map_or(Event::EngineTerminated, Event::EngineExit));
             if crashed {
-                (self.observer)(Observed::EngineCrashed);
+                (self.observer)(Observed::EngineCrashed {
+                    panicked: super::panicked(code),
+                });
             }
             self.failures = failures_after(self.failures, running.started.elapsed());
             self.schedule_restart();
@@ -1124,6 +1135,14 @@ mod tests {
         assert_eq!(failures_after(9, STABLE_RUN), 1);
     }
 
+    #[test]
+    fn only_the_panic_exit_code_is_a_crash() {
+        assert!(panicked(Some(101)));
+        for other in [None, Some(0), Some(1), Some(2), Some(-1)] {
+            assert!(!panicked(other), "{other:?}");
+        }
+    }
+
     /// The engine Cargo built next to this test (`target/<profile>/`), if any. `cargo test
     /// --workspace` builds it before running any test; `-p unflub-app` alone doesn't.
     #[cfg(windows)]
@@ -1178,14 +1197,22 @@ mod tests {
         expect_availability(true); // Startup, before Ready.
         expect_availability(false); // Ready in hook-free test mode.
         expect_availability(true); // Pipe closed. The tray must show the failure.
-        assert_eq!(rx.recv_timeout(wait), Ok(Observed::EngineCrashed));
+        assert_eq!(
+            rx.recv_timeout(wait),
+            Ok(Observed::EngineCrashed { panicked: true }),
+            "exit code 101"
+        );
         assert!(marker.exists(), "the panic left its marker");
         std::fs::remove_file(&marker).unwrap();
 
         let since = Instant::now();
         expect_availability(false); // The restarted engine reported Ready.
         expect_availability(true); // It crashed again.
-        assert_eq!(rx.recv_timeout(wait), Ok(Observed::EngineCrashed));
+        assert_eq!(
+            rx.recv_timeout(wait),
+            Ok(Observed::EngineCrashed { panicked: true }),
+            "exit code 101"
+        );
         assert!(
             since.elapsed() >= Duration::from_millis(900),
             "restarted after the 1 s backoff, not at once ({:?})",
