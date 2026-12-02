@@ -2,14 +2,20 @@
 
 /** How long the Turnstile script may take to load before we give up on it. */
 export const SCRIPT_TIMEOUT_MS = 8000;
-/** How long a non-interactive check may take, script included, before the GitHub fallback. */
+/** How long a download check may take from the click, script included, before the GitHub fallback. Starts again
+ *  after an interactive challenge, and never runs while the visitor is solving one. */
 export const CHECK_TIMEOUT_MS = 12000;
 /** How long the "opening GitHub instead" message shows before the fallback opens. */
 export const FALLBACK_DELAY_MS = 2500;
 /** How long the API may take to answer with the installer's address. */
 export const API_TIMEOUT_MS = 4000;
-/** Where an API answer may send the visitor: our download host, or GitHub's releases. */
-export const ALLOWED_TARGETS: ReadonlySet<string> = new Set(["dl.rmgn.net", "github.com"]);
+/** Where an API answer may send the visitor: anywhere on our download host, or unflub's releases on GitHub. */
+export const ALLOWED_TARGETS: readonly { host: string; path: string }[] = [
+  { host: "dl.rmgn.net", path: "/" },
+  { host: "github.com", path: "/ReimagineMedias/unflub/releases/" },
+];
+/** The host the API sends a visitor to when it turns the check down (a missing, failed or foreign token). */
+const FALLBACK_HOST = "github.com";
 
 /** The ref to count: the landing page's ?ref= if rmgn-api counts it, else the one kept for this visit, else "site". */
 export function pickRef(search: string, kept: string | null, known: ReadonlySet<string>): string {
@@ -48,17 +54,23 @@ export function windowsArch(h: ArchHints): Arch | null {
   return null;
 }
 
-/** The API's JSON answer (`?format=json`, `{ "url": … }`), accepted only for an https URL on an allowed host. */
-export function targetFrom(json: unknown, allowed: ReadonlySet<string> = ALLOWED_TARGETS): string | null {
+/** The API's JSON answer (`?format=json`, `{ "url": … }`), accepted only for an https URL under an allowed path. */
+export function targetFrom(json: unknown, allowed: readonly { host: string; path: string }[] = ALLOWED_TARGETS): string | null {
   if (typeof json !== "object" || json === null || !("url" in json)) return null;
   const raw = (json as { url: unknown }).url;
   if (typeof raw !== "string") return null;
   try {
     const u = new URL(raw);
-    return u.protocol === "https:" && allowed.has(u.hostname) ? u.href : null;
+    const ok = u.protocol === "https:" && !u.username && !u.password && u.port === "";
+    return ok && allowed.some((a) => u.hostname === a.host && u.pathname.startsWith(a.path)) ? u.href : null;
   } catch {
     return null;
   }
+}
+
+/** Whether an accepted target is the installer, or the API's GitHub fallback (it turned the check down). */
+export function targetKind(target: string): "installer" | "fallback" {
+  return new URL(target).hostname === FALLBACK_HOST ? "fallback" : "installer";
 }
 
 /** Whether a link points at the download endpoint itself (same origin and path), not somewhere else. */
@@ -77,6 +89,36 @@ export class TimeoutError extends Error {
     super(`${what} timed out`);
     this.name = "TimeoutError";
   }
+}
+
+/** One deadline for a whole download check, started at the click. `expired` rejects with TimeoutError when it runs
+ *  out; `stop()` pauses it (an interactive challenge is on screen) and `restart()` gives it its full time again. */
+export interface Deadline {
+  readonly expired: Promise<never>;
+  stop(): void;
+  restart(): void;
+}
+
+export function deadline(ms: number, what: string): Deadline {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let reject: (e: Error) => void = () => undefined;
+  let done = false;
+  const expired = new Promise<never>((_, r) => {
+    reject = r;
+  });
+  // Nobody may be waiting by the time it runs out; that is not an error.
+  expired.catch(() => undefined);
+  const stop = (): void => clearTimeout(timer);
+  const restart = (): void => {
+    stop();
+    if (done) return;
+    timer = setTimeout(() => {
+      done = true;
+      reject(new TimeoutError(what));
+    }, ms);
+  };
+  restart();
+  return { expired, stop, restart };
 }
 
 /** Rejects with TimeoutError if `p` hasn't settled within `ms`. `stop()` cancels the deadline. */

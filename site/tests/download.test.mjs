@@ -3,10 +3,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   TimeoutError,
+  deadline,
   downloadUrl,
   isDownloadHref,
   pickRef,
   targetFrom,
+  targetKind,
   windowsArch,
   withDeadline,
 } from "../src/scripts/download-core.ts";
@@ -79,4 +81,43 @@ test("the API's answer is followed only to our download host or GitHub, over htt
   assert.equal(targetFrom({ url: "javascript:alert(1)" }), null);
   assert.equal(targetFrom({ nope: true }), null);
   assert.equal(targetFrom(null), null);
+});
+
+test("GitHub targets are limited to unflub's releases", () => {
+  const ok = (url) => targetFrom({ url });
+  assert.equal(ok("https://github.com/ReimagineMedias/unflub/releases/download/v0.2.0/unflub_0.2.0_x64-setup.exe"), "https://github.com/ReimagineMedias/unflub/releases/download/v0.2.0/unflub_0.2.0_x64-setup.exe");
+  assert.equal(ok("https://github.com/evil/repo/releases/latest"), null);
+  assert.equal(ok("https://github.com/ReimagineMedias/unflub/issues"), null);
+  assert.equal(ok("https://github.com/ReimagineMedias/unflub/releases"), null, "the bare list page is not a release path");
+  assert.equal(ok("https://github.com/ReimagineMedias/unflub/releases/../../evil"), null, "dot segments are resolved first");
+  assert.equal(ok("https://github.com/ReimagineMedias/unflub/releases/%2e%2e/%2e%2e/evil"), null);
+  assert.equal(ok("https://user@github.com/ReimagineMedias/unflub/releases/latest"), null);
+  assert.equal(ok("https://github.com:8443/ReimagineMedias/unflub/releases/latest"), null);
+  assert.equal(ok("https://dl.rmgn.net/unflub/latest/windows-aarch64"), "https://dl.rmgn.net/unflub/latest/windows-aarch64");
+});
+
+test("the API's GitHub answer counts as the fallback, not the download", () => {
+  // rmgn-api answers a missing, failed or foreign token with GitHub's latest release (contract section 3).
+  assert.equal(targetKind("https://github.com/ReimagineMedias/unflub/releases/latest"), "fallback");
+  assert.equal(targetKind("https://dl.rmgn.net/unflub/latest/windows-x86_64"), "installer");
+});
+
+test("the click's deadline runs out, pauses while stopped and starts over on restart", async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const lost = deadline(20, "check");
+  await assert.rejects(lost.expired, TimeoutError);
+
+  const paused = deadline(30, "check");
+  paused.stop();
+  const settled = await Promise.race([paused.expired.then(() => "expired", () => "expired"), wait(80).then(() => "still waiting")]);
+  assert.equal(settled, "still waiting", "no deadline while a challenge is on screen");
+  paused.restart();
+  await assert.rejects(paused.expired, TimeoutError, "after the challenge the full time runs again");
+
+  const late = deadline(60, "check");
+  await wait(40);
+  late.restart();
+  const t0 = Date.now();
+  await assert.rejects(late.expired, TimeoutError);
+  assert.ok(Date.now() - t0 >= 50, "restart gives the full time, not what was left");
 });

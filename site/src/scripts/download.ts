@@ -4,21 +4,27 @@
  * Turnstile check and adds its token as `t`. The Turnstile script loads only when someone reaches for a download
  * button, never on page load. No key (local dev): the links go straight to the API.
  *
- * After the check, the page asks the API (`?format=json`) where the installer is, with a short timeout, and opens
- * that address. A check or API call that fails, stalls or is unsupported (including the API's daily limit) never
- * leaves the button stuck: after a one-line message, GitHub's latest release opens instead. If Cloudflare asks for interaction, a labelled panel takes focus, with Cancel and the
- * GitHub link beside the challenge.
+ * One deadline runs from the click and covers loading the script and the check; it pauses while Cloudflare asks
+ * for interaction (a labelled panel takes focus, with Cancel and the GitHub link beside the challenge) and starts
+ * again when that ends. After the check, the page asks the API (`?format=json`) where the installer is, with a short
+ * timeout, and opens that address. If the API turns the token down it answers with GitHub's releases, and the page
+ * says so instead of "Your download is starting". A check or API call that fails, stalls or is unsupported
+ * (including the API's daily limit) never leaves the button stuck: after a one-line message, GitHub's latest
+ * release opens instead.
  */
 import {
   API_TIMEOUT_MS,
   CHECK_TIMEOUT_MS,
   FALLBACK_DELAY_MS,
   SCRIPT_TIMEOUT_MS,
+  deadline,
   downloadUrl,
   isDownloadHref,
   pickRef,
   targetFrom,
+  targetKind,
   withDeadline,
+  type Deadline,
   type Arch,
 } from "./download-core";
 import { arch as archReady } from "./os";
@@ -139,9 +145,9 @@ function showPanel(on: boolean): void {
   if (box) box.hidden = !on;
 }
 
-/** One Turnstile run per click. Settles once; late callbacks after that are ignored. */
-async function check(): Promise<Outcome> {
-  const ts = await loadTurnstile();
+/** One Turnstile run per click, within the click's deadline. Settles once; late callbacks after that are ignored. */
+async function check(time: Deadline): Promise<Outcome> {
+  const ts = await Promise.race([loadTurnstile(), time.expired]);
   if (!slot) return { failed: true };
   removeWidget();
   let settle: (o: Outcome) => void = () => undefined;
@@ -153,7 +159,6 @@ async function check(): Promise<Outcome> {
       resolve(o);
     };
   });
-  const deadline = withDeadline(run, CHECK_TIMEOUT_MS, "turnstile check");
   const onCancel = (): void => settle({ cancelled: true });
   cancel?.addEventListener("click", onCancel, { once: true });
   widget = ts.render(slot, {
@@ -169,14 +174,18 @@ async function check(): Promise<Outcome> {
     "unsupported-callback": () => settle({ failed: true }),
     "before-interactive-callback": () => {
       // Cloudflare wants the visitor to act: no deadline while they do, and the panel takes focus.
-      deadline.stop();
+      time.stop();
       showPanel(true);
       title?.focus();
     },
-    "after-interactive-callback": () => showPanel(false),
+    "after-interactive-callback": () => {
+      // Solved: the rest of the check gets its full time again.
+      time.restart();
+      showPanel(false);
+    },
   });
   try {
-    return await deadline.promise;
+    return await Promise.race([run, time.expired]);
   } catch {
     return { failed: true };
   } finally {
@@ -218,14 +227,25 @@ if (siteKey && api) {
       busy = true;
       a.setAttribute("aria-busy", "true");
       say("Checking, then your download starts.");
-      check()
+      // One deadline from the click: loading the script counts against it too.
+      const time = deadline(CHECK_TIMEOUT_MS, "download check");
+      check(time)
         .catch((): Outcome => ({ failed: true }))
         .then(async (o) => {
+          time.stop();
           if ("token" in o) {
             const to = await installerUrl(o.token);
-            if (to) {
+            if (to && targetKind(to) === "installer") {
               say("Your download is starting.");
               location.href = to;
+              return;
+            }
+            if (to) {
+              // The API turned the check down and sent its GitHub fallback.
+              say("The download check didn't pass, so GitHub is opening instead.", { href: to, label: "Open GitHub" });
+              window.setTimeout(() => {
+                location.href = to;
+              }, FALLBACK_DELAY_MS);
               return;
             }
             say("Our download server didn't answer, so GitHub is opening instead.", {
