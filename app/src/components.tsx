@@ -239,19 +239,31 @@ export function ChipList({ items, onChange, placeholder, empty, maxLength, norma
   );
 }
 
-function RuleTrigger({ value, onRename }: { value: string; onRename: (typed: string) => void }) {
+/** A saved shortcut's trigger, renamed when the field loses focus. One that can never be typed
+ * keeps its draft and shows `hintId` until it is fixed. */
+function RuleTrigger({ value, hintId, onRename }: { value: string; hintId: string; onRename: (typed: string) => void }) {
   const [draft, setDraft] = useState<{ from: string; typed: string } | null>(null);
+  const shown = draft?.from === value ? draft.typed : value;
+  const invalid = Boolean(shown.trim()) && !isShortcutTrigger(shown.trim());
   return (
-    <input value={draft?.from === value ? draft.typed : value} aria-label={t("dictionary.shortcuts.typed")} maxLength={LIMITS.word} spellCheck={false}
-      onChange={(e) => setDraft({ from: value, typed: e.currentTarget.value })}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
-      }}
-      onBlur={(e) => {
-        setDraft(null);
-        const typed = e.currentTarget.value.trim();
-        if (typed && typed !== value) onRename(typed);
-      }} />
+    <>
+      <input value={shown} aria-label={t("dictionary.shortcuts.typed")} maxLength={LIMITS.word} spellCheck={false}
+        aria-invalid={invalid ? true : undefined} aria-describedby={invalid ? hintId : undefined}
+        onChange={(e) => setDraft({ from: value, typed: e.currentTarget.value })}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
+        }}
+        onBlur={(e) => {
+          const typed = e.currentTarget.value.trim();
+          if (typed && !isShortcutTrigger(typed)) return;
+          setDraft(null);
+          if (typed && typed !== value) onRename(typed);
+        }} />
+      <span className="arrow">→</span>
+      <span id={hintId} className="rule-hint">
+        {invalid && <small className="muted chip-hint">{t("dictionary.shortcuts.invalid")}</small>}
+      </span>
+    </>
   );
 }
 
@@ -279,11 +291,10 @@ export function RuleList({ rules, onChange, onCommit }: {
       {rules.length === 0 && <div className="empty">{t("dictionary.shortcuts.empty")}</div>}
       {rules.map(([f, to], i) => (
         <div className="rule" key={i}>
-          <RuleTrigger value={f} onRename={(typed) => {
-            if (!isShortcutTrigger(typed) || rules.some(([other], j) => j !== i && other.toLowerCase() === typed.toLowerCase())) return;
+          <RuleTrigger value={f} hintId={`${hintId}-${i}`} onRename={(typed) => {
+            if (rules.some(([other], j) => j !== i && other.toLowerCase() === typed.toLowerCase())) return;
             onChange(rules.map((r, j) => (j === i ? [typed, r[1]] : r)));
           }} />
-          <span className="arrow">→</span>
           <input value={to} aria-label={t("dictionary.shortcuts.becomes")} maxLength={LIMITS.replacement} spellCheck={false} onBlur={onCommit} onChange={(e) => onChange(rules.map((r, j) => (j === i ? [r[0], e.target.value] : r)), true)} />
           <button className="icon-btn" aria-label={t("common.remove", { item: f })} onClick={() => onChange(rules.filter((_, j) => j !== i))}>
             <X />
