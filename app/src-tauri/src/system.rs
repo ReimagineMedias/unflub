@@ -200,6 +200,12 @@ pub fn input_idle() -> bool {
     false
 }
 
+/// Windows has the Mica backdrop the settings window's System theme sits on: Windows 11
+/// (build 22000) or later. Elsewhere the window stays opaque (#101).
+pub fn has_mica(build: Option<u32>) -> bool {
+    build.is_some_and(|build| build >= 22000)
+}
+
 /// The Windows build number (`CurrentBuildNumber`, e.g. 26100). `None` elsewhere.
 pub fn windows_build() -> Option<u32> {
     #[cfg(windows)]
@@ -351,5 +357,19 @@ mod windows_impl {
             )
         };
         status.is_ok().then_some(data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_mica;
+
+    #[test]
+    fn mica_only_from_windows_11() {
+        assert!(!has_mica(None));
+        assert!(!has_mica(Some(19045)), "Windows 10 22H2");
+        assert!(!has_mica(Some(21999)));
+        assert!(has_mica(Some(22000)), "Windows 11 21H2");
+        assert!(has_mica(Some(26100)));
     }
 }

@@ -15,6 +15,10 @@ export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in
 
 const query = () => new URLSearchParams(window.location.search);
 
+/** The window sits on Mica (Windows 11; `open_settings` in lib.rs says so before the page
+ * loads). Without it the System theme keeps an opaque background. */
+export const micaBackdrop = inTauri && (window as Window & { __UNFLUB_MICA__?: boolean }).__UNFLUB_MICA__ === true;
+
 let mock: Settings = {
   ...defaultSettings,
   onboarded: !query().has("welcome"),

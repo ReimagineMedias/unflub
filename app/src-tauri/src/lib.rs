@@ -1077,13 +1077,20 @@ fn open_settings(app: &AppHandle, page: Option<&str>) {
         .inner_size(880.0, 620.0)
         .min_inner_size(680.0, 520.0)
         .center();
+    // Transparent only over Mica: on Windows 10 nothing would paint behind the System theme.
+    // The page reads the flag to keep its opaque background otherwise (`micaBackdrop`, api.ts).
     #[cfg(windows)]
-    let builder = builder
-        .transparent(true)
-        .effects(tauri::utils::config::WindowEffectsConfig {
-            effects: vec![tauri::window::Effect::Mica],
-            ..Default::default()
-        });
+    let builder = if system::has_mica(system::windows_build()) {
+        builder
+            .transparent(true)
+            .effects(tauri::utils::config::WindowEffectsConfig {
+                effects: vec![tauri::window::Effect::Mica],
+                ..Default::default()
+            })
+            .initialization_script("window.__UNFLUB_MICA__ = true;")
+    } else {
+        builder
+    };
     match builder.build() {
         Ok(win) => {
             if !correction_enabled(app) {

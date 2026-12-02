@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readableAccent, systemTourKeyAccent } from "./accentContrast";
 import {
-  answerCrashReport, appInfo, appVersion, checkForUpdates, crashReportPending, dismissMessage, getSettings, inTauri,
+  answerCrashReport, appInfo, appVersion, checkForUpdates, crashReportPending, dismissMessage, getSettings, micaBackdrop,
   inputInterference, onInputInterference, onPauseControls, pauseControls, resumeAutocorrect, setPauseShortcut,
   installUpdate, onCrashReport, onOpenPage, onRemoteMessage, onSettingsChanged, onUpdateStatus, remoteMessage,
   onSettingsFileError, onSettingsUnsaved, reportUsage, resetSettings, setSettings, settingsFileError, settingsUnsaved,
@@ -247,7 +247,7 @@ export default function App() {
     const root = document.documentElement;
     root.dataset.theme = theme;
     root.dataset.mode = mode;
-    if (inTauri) root.dataset.tauri = "";
+    if (micaBackdrop) root.dataset.backdrop = "mica";
     if (theme === "system") {
       const dark = mode === "dark";
       const accent = look.accent ?? (dark ? "#60cdff" : "#005fb8");
