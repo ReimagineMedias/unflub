@@ -78,7 +78,8 @@ Repo is private until v0.1, then flipped public.
 - Engine panics: the engine's hook writes `engine-crash.json` (Sentry event JSON: `symbolic` debug images use the
   field names `name` and `id`, not `code_file`/`debug_id`) and ends the process with `TerminateProcess` (exit 101);
   `abort()` started Windows Error Reporting and took seconds. The default panic hook is not called: it prints the
-  message, which may hold typed text.
+  message, which may hold typed text. Crash reports (engine marker and app, via `scrub`) keep only the debug images a
+  stack frame points into plus `unflub.exe`/`unflub-engine.exe` (#225), never every loaded DLL.
 - UI Automation (and MSAA) queries switch on Chromium's accessibility tree, costing CPU and memory in Chrome and Electron.
   The adapter asks UIA only on focus changes, clicks, Tab and Enter. Every field, standard edits included, is secure
   until UIA clears it (#40); a standard edit UIA already cleared stays cleared for Enter or a click in the same HWND.
@@ -115,7 +116,7 @@ Repo is private until v0.1, then flipped public.
   `tauri-*.json`, redirects to the GitHub assets). The owner publishes the draft
   (draft assets aren't downloadable), then rolls out (5% > 25% > 100%, pause, block, min_version) in
   `https://api.rmgn.net/dashboard/?product=unflub` (Cloudflare Access), never from CI. API contract:
-  `D:\Code\rmgn-api\docs\unflub-contract.md`. `latest.json` is still generated (`scripts/updater-manifest.mjs`) but unused. `node scripts/bump-version.mjs <v>` keeps
+  `D:\Code\rmgn-api\docs\unflub-contract.md`. `latest.json` is still generated (`scripts/updater-manifest.mjs`) but unused. App notes over 4,000 characters are cut at a line with a "See all changes" link (`appNotes` in `register-release.mjs`; `node --test scripts/*.test.mjs`, not in CI). `node scripts/bump-version.mjs <v>` keeps
   the five version locations in sync (CI runs `--check`). macOS/Linux matrix rows exist with `"enabled": false`.
 - Updater signing keypair: `D:\Code\unflub\.local\updater\unflub-updater.key` and `.password` (git-ignored; never print
   or commit). Only the public key is in `tauri.conf.json`. Updater artifacts are on only with
@@ -132,7 +133,9 @@ Repo is private until v0.1, then flipped public.
   GitHub Release assets or dl.rmgn.net (302 to them); redirects only to that GitHub path and GitHub's asset hosts
   (`links.rs`). Update requests carry only `User-Agent`; no install id. `X-First: week,month` goes only on the daily stats report (contract v2). `keys.rs` holds the production
   key `76df971d6ca36a1a` (2026-11-17; rotate by adding the new key first). `autoUpdate` downloads + verifies in the background to `%LOCALAPPDATA%\ca.rmgn.unflub\updates`
-  (SHA-256 re-checked before install); install only on Restart now or tray Quit. A download kept across a restart
+  (SHA-256 re-checked before install); install only on Restart now or tray Quit. The updater exits with
+  `process::exit` after launching the installer, so its `on_before_exit` runs `stop_for_install` (count, stop the
+  engine, `cleanup_before_exit` on the main thread); if the launch then fails, the app restarts. A download kept across a restart
   is dropped unless the cached verified manifest still offers that exact file (`still_offered`). Only `install-source` = installer
   self-updates (`install.rs`); winget, chocolatey, scoop, store show "Update with ..." instead. Release builds only.
 - Privacy/network map is in `docs/architecture.md#network-and-privacy`. Usage stats (`usage.rs`) and crash reports
