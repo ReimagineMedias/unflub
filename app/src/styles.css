@@ -209,10 +209,13 @@ button.link { border: 0; padding: 0; background: none; color: var(--link, var(--
 
 /* Banners above every page */
 .banners { display: flex; flex-direction: column; gap: 10px; margin: -6px 0 22px; }
-.banner { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px 12px 16px; border-radius: var(--radius);
+/* The message takes the line when the buttons don't fit beside it; the buttons then share the next one. */
+.banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 14px 12px 16px; border-radius: var(--radius);
   background: var(--surface); box-shadow: 0 0 0 1px var(--line), inset 3px 0 0 var(--muted); }
 .banner.important { box-shadow: 0 0 0 1px var(--line), inset 3px 0 0 var(--accent); }
-.banner > span { font-weight: 600; }
+.banner > span { flex: 1 1 24em; font-weight: 600; }
+.banner .actions { align-items: center; margin-left: auto; }
+.banner .actions .link { margin-left: 4px; }
 
 /* Updates on the About page */
 .update-row { align-items: flex-start; }

@@ -42,3 +42,9 @@ test("row labels keep room beside sliders, and tags stay on one line", () => {
   assert.equal(declarations(".tag")["white-space"], "nowrap");
   assert.equal(declarations(".btn")["white-space"], "nowrap");
 });
+
+// #206: four banner buttons beside the message wrapped into a ragged stack.
+test("a banner's message takes its own line when the buttons don't fit", () => {
+  assert.equal(declarations(".banner")["flex-wrap"], "wrap");
+  assert.match(declarations(".banner > span").flex ?? "", /^1 1 /);
+});
