@@ -336,7 +336,11 @@ impl State {
     }
 
     fn on_hook_event(&mut self, event: HookEvent) {
-        if let Some(correction) = Correction::from_hook_event(&event) {
+        let undo = self
+            .settings
+            .as_ref()
+            .is_none_or(|s| s.core.undo_mode != unflub_core::UndoMode::Off);
+        if let Some(correction) = Correction::from_hook_event(&event, undo) {
             // The OS may have switched dark mode or accent since the last pill.
             self.sync_pill();
             let pill = self.pill.is_some();

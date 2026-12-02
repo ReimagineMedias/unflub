@@ -185,7 +185,8 @@ mod win {
             match events.recv_timeout(Duration::from_millis(100)) {
                 Ok(event) => {
                     // The hook already sent this event; the pill costs the hook nothing.
-                    match (&overlay, PillUpdate::for_hook_event(&event)) {
+                    // The demo and CLI engines keep the default undo (Backspace twice).
+                    match (&overlay, PillUpdate::for_hook_event(&event, true)) {
                         (Some(o), Some(PillUpdate::Show(c))) => o.show(c),
                         (Some(o), Some(PillUpdate::Hide)) => o.hide(),
                         _ => {}

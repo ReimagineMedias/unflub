@@ -492,7 +492,8 @@ export default function App() {
                   { value: "underline", label: t("appearance.show.underline") },
                   { value: "off", label: t("appearance.show.off") },
                 ]} />
-                <PillPreview style={s.pillStyle} position={s.pillPosition} opacity={s.pillOpacity} durationMs={s.pillDurationMs} />
+                <PillPreview style={s.pillStyle} position={s.pillPosition} opacity={s.pillOpacity} durationMs={s.pillDurationMs}
+                  undoMode={s.undoMode} />
               </Row>
               {capsule && (
                 <>
