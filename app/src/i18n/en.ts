@@ -206,7 +206,7 @@ export const en = {
   "dictionary.transfer.json": "JSON",
   "dictionary.transfer.file": "Choose a file",
   "dictionary.transfer.paste": "Paste or type entries",
-  "dictionary.transfer.textHint": "Use one entry per line. For a shortcut, put a tab between what you type and what it becomes.",
+  "dictionary.transfer.textHint": "Use one entry per line. For a shortcut, separate what you type and what it becomes with a Tab or ->, like brb -> be right back.",
   "dictionary.transfer.jsonHint": 'Use an exported file, or paste JSON like {"words":["unflub"],"shortcuts":[["brb","be right back"]]}.',
   "dictionary.transfer.preview": "Preview import",
   "dictionary.transfer.summary": "Words to add: {words}. Shortcuts to add: {shortcuts}. Skipped: {skipped}.",

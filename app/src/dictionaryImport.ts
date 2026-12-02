@@ -21,16 +21,23 @@ const entry = (kind: Entry["kind"], value: unknown, label?: string): Entry => ({
 const ruleLabel = (from: string, to: unknown) => typeof to === "string"
   ? `${from.slice(0, 128)} \u2192 ${to.slice(0, 272)}` : from;
 
+// Tab moves focus out of the paste box, so " -> " works too. Export writes a Tab.
+const ARROW = " -> ";
+const separator = (line: string): [number, number] => {
+  const tab = line.indexOf("\t");
+  return tab >= 0 ? [tab, 1] : [line.indexOf(ARROW), ARROW.length];
+};
+
 export function readImport(text: string, format: Format): Input {
   if (text.length > MAX_IMPORT_SIZE) return { error: "size" };
   text = text.replace(/^\uFEFF/, "");
   if (format === "text") {
     return { entries: text.split(/\r\n?|\n/).flatMap((line, i) => {
       if (!trimWord(line)) return [];
-      const tab = line.indexOf("\t");
-      if (tab < 0) return [entry("word", trimWord(line))];
-      const from = trimWord(line.slice(0, tab));
-      const to = line.slice(tab + 1);
+      const [at, width] = separator(line);
+      if (at < 0) return [entry("word", trimWord(line))];
+      const from = trimWord(line.slice(0, at));
+      const to = line.slice(at + width);
       if (!to.startsWith('"')) return [entry("shortcut", [from, to], ruleLabel(from, to))];
       try {
         const target: unknown = JSON.parse(to);
