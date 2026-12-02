@@ -55,7 +55,9 @@ Repo is private until v0.1, then flipped public.
   the engine beside itself (`app/src-tauri/src/engine.rs`, kill-on-close Job Object, restart backoff 1 s doubling to
   5 min), over a per-user named pipe (DACL = user SID, mandatory label at the app's integrity level, `PIPE_REJECT_REMOTE_CLIENTS`, first instance, client pid
   checked) with 4-byte-length JSON frames and a `Hello`/`Welcome` protocol version. Pipe deadlines use awake
-  time (`crates/unflub-engine/src/clock.rs`): `Instant` (QPC) counts through sleep, wait timeouts don't (#228). Pause ends the engine process.
+  time (`crates/unflub-engine/src/clock.rs`): `Instant` (QPC) counts through sleep, wait timeouts don't (#228).
+  After the handshake neither side has a deadline for a frame to start (`session::wait_frame`); the app's heartbeat
+  finds a stuck engine. Pause ends the engine process.
   `npm run tauri dev` still installs a real keyboard hook (through the engine): never in automation. Test IPC with
   `unflub-engine --test-ipc` (never hooks; `crates/unflub-engine/tests/ipc.rs`) or the in-process pipe pair tests.
 - No-network guard: `cargo test -p unflub-engine --test no_network -- --nocapture` (`cargo tree -p unflub-engine -e

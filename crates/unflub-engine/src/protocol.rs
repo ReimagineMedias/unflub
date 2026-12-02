@@ -24,8 +24,9 @@ pub use crate::category::AppCategory;
 /// Bump on any change a peer of the previous version would misread.
 pub const PROTOCOL: u32 = 2;
 
-/// The app probes every 15 seconds. Leave room for two missed probes and a cold start.
-/// Measured in awake time ([`crate::clock::Awake`]), so sleep doesn't run it out (#228).
+/// How long the rest of a frame may take once its first byte arrived
+/// ([`crate::session::wait_frame`]). Waiting for a frame to start has no deadline: the app's
+/// heartbeat (a probe every 15 seconds, two may be missed) finds an engine that stopped.
 pub const FRAME_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// App to engine.

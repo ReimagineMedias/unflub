@@ -28,7 +28,7 @@
 use std::ffi::c_void;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::clock::Awake;
 
@@ -224,11 +224,11 @@ impl Pipe {
     /// Connect to the app's pipe, waiting up to `timeout` while another client holds its one
     /// instance: the app drops a client that isn't the engine it spawned and listens again.
     pub fn connect_within(name: &str, timeout: Duration) -> io::Result<Self> {
-        let deadline = Instant::now() + timeout;
+        let deadline = Awake::now() + timeout;
         loop {
             match Self::connect(name) {
                 Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY.0 as i32) => {
-                    let left = deadline.saturating_duration_since(Instant::now());
+                    let left = deadline.saturating_duration_since(Awake::now());
                     if left.is_zero() {
                         return Err(e);
                     }

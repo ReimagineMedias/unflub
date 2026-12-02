@@ -238,6 +238,40 @@ pub fn read_frame(pipe: &Pipe, timeout: Duration) -> io::Result<Option<Vec<u8>>>
     read_frame_until(pipe, Awake::now() + timeout, None)
 }
 
+/// Wait as long as it takes for the next frame to start, then read the rest of it within
+/// `timeout`. `Ok(None)` at end of stream. For a session after the handshake: a quiet pipe is
+/// never an error there (the app's heartbeat finds an engine that stopped answering, and an
+/// app that ends closes the pipe), so no deadline runs while both sides wait, sleep included.
+/// Modern Standby may not pause awake time (#228).
+pub fn wait_frame(pipe: &Pipe, timeout: Duration) -> io::Result<Option<Vec<u8>>> {
+    wait_frame_with(pipe, timeout, Awake::now)
+}
+
+fn wait_frame_with<C: Fn() -> Awake>(
+    pipe: &Pipe,
+    timeout: Duration,
+    now: C,
+) -> io::Result<Option<Vec<u8>>> {
+    let mut first = [0u8; 1];
+    let mut waiting = pipe;
+    let got = loop {
+        match waiting.read(&mut first) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            other => break other?,
+        }
+    };
+    if got == 0 {
+        return Ok(None);
+    }
+    let rest = Deadline {
+        pipe,
+        deadline: now() + timeout,
+        cancellation: None,
+        now,
+    };
+    frame::read(&mut (&first[..]).chain(rest))
+}
+
 fn read_frame_until(
     pipe: &Pipe,
     deadline: Awake,
@@ -510,6 +544,69 @@ mod tests {
             FromEngine::WordsChecked { count: 1 }
         );
         let err = read(crate::protocol::FRAME_READ_TIMEOUT).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+    }
+
+    /// Both ends of a fresh pipe, the client first.
+    fn pair() -> (Pipe, Pipe) {
+        let name = unique_name();
+        let listener = Listener::create(&name).unwrap();
+        let client = thread::spawn(move || Pipe::connect(&name).unwrap());
+        let server = listener.accept(T).unwrap();
+        (client.join().unwrap(), server)
+    }
+
+    /// #228: waiting for a frame to start has no deadline (Modern Standby may not pause awake
+    /// time); the deadline starts with the frame's first byte.
+    #[test]
+    fn waiting_for_a_frame_has_no_deadline() {
+        use std::io::Write;
+
+        let (client, server) = pair();
+        let writer = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            frame::write(&mut &client, &FromEngine::WordsChecked { count: 1 }).unwrap();
+            // Only a length, then silence with the pipe open: the rest times out.
+            (&client).write_all(&[10, 0]).unwrap();
+            thread::sleep(Duration::from_millis(500));
+            client
+        });
+        let body = wait_frame(&server, Duration::from_millis(50))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            frame::decode::<FromEngine>(&body).unwrap(),
+            FromEngine::WordsChecked { count: 1 }
+        );
+        let err = wait_frame(&server, Duration::from_millis(50)).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        drop(writer.join().unwrap());
+        assert!(wait_frame(&server, T).unwrap().is_none(), "end of stream");
+    }
+
+    /// #228: once a frame started, the rest has `timeout` on the injected clock, armed at the
+    /// first byte.
+    #[test]
+    fn the_rest_of_a_frame_has_a_deadline_from_its_first_byte() {
+        let (client, server) = pair();
+        let start = Awake::after_boot(Duration::from_secs(1000));
+        let timeout = crate::protocol::FRAME_READ_TIMEOUT;
+        let read = |rest_at: Duration| {
+            frame::write(&mut &client, &FromEngine::WordsChecked { count: 1 }).unwrap();
+            let calls = std::cell::Cell::new(0);
+            let result = wait_frame_with(&server, timeout, || {
+                calls.set(calls.get() + 1);
+                if calls.get() == 1 {
+                    start
+                } else {
+                    start + rest_at
+                }
+            });
+            assert!(calls.get() >= 2, "armed at the first byte, checked after");
+            result
+        };
+        assert!(read(timeout - Duration::from_secs(1)).unwrap().is_some());
+        let err = read(timeout).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::TimedOut);
     }
 }
