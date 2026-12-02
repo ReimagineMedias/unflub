@@ -86,15 +86,26 @@ fn program_files() -> Vec<PathBuf> {
         .collect()
 }
 
+/// A path as Windows compares it: backslashes, no trailing one, any case.
+fn norm(p: &Path) -> String {
+    p.to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
 /// Windows paths compare without regard to case.
 fn same_path(a: &Path, b: &Path) -> bool {
-    let norm = |p: &Path| {
-        p.to_string_lossy()
-            .replace('/', "\\")
-            .trim_end_matches('\\')
-            .to_lowercase()
-    };
     norm(a) == norm(b)
+}
+
+/// `dir` is `root` or inside it, in any case.
+fn is_under(dir: &Path, root: &Path) -> bool {
+    let (dir, root) = (norm(dir), norm(root));
+    !root.is_empty()
+        && dir
+            .strip_prefix(&root)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
 }
 
 fn login_allowed_in(
@@ -135,7 +146,7 @@ fn detect_in(dir: &Path, packaged: bool, program_files: &[PathBuf]) -> InstallSo
     }
     if dir.join("uninstall.exe").exists() {
         InstallSource::Installer
-    } else if program_files.iter().any(|pf| dir.starts_with(pf)) {
+    } else if program_files.iter().any(|pf| is_under(dir, pf)) {
         InstallSource::Msi
     } else {
         InstallSource::Portable
@@ -221,6 +232,23 @@ mod tests {
         // The setup's uninstaller beside it still means the setup.
         std::fs::write(dir.join("uninstall.exe"), "").unwrap();
         assert_eq!(detect_in(&dir, false, &pf), InstallSource::Installer);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn program_files_is_matched_in_any_case() {
+        let pf = Path::new(r"C:\Program Files");
+        assert!(is_under(Path::new(r"c:\program files\UNFLUB"), pf));
+        assert!(is_under(Path::new(r"C:/Program Files/unflub/"), pf));
+        assert!(!is_under(Path::new(r"C:\Program Files (x86)\unflub"), pf));
+        assert!(!is_under(Path::new(r"C:\Program Filesx\unflub"), pf));
+        assert!(!is_under(Path::new(r"D:\unflub"), Path::new("")));
+
+        let root = temp("pf-case");
+        let dir = root.join("unflub");
+        std::fs::create_dir_all(&dir).unwrap();
+        let upper = [PathBuf::from(root.to_string_lossy().to_uppercase())];
+        assert_eq!(detect_in(&dir, false, &upper), InstallSource::Msi);
         let _ = std::fs::remove_dir_all(root);
     }
 
