@@ -321,7 +321,7 @@ export const en = {
   "privacy.sent.env": "Your setup",
   "privacy.sent.env.text": "Windows version, languages, rough CPU and memory size, how and roughly when you installed.",
   "privacy.sent.features": "Features",
-  "privacy.sent.features.text": "the settings you picked, and how often you open Settings or Stats, replay the tour, use shortcuts or change the theme.",
+  "privacy.sent.features.text": "the settings you picked, and how often you open Settings or Stats, replay the tour or change the theme.",
   "privacy.sent.updates": "Updates",
   "privacy.sent.updates.text": "whether an update was offered, downloaded, installed, failed or dismissed.",
   "privacy.details": "Full details",

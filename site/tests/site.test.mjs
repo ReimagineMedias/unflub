@@ -335,3 +335,16 @@ test("password copy promises only what Windows reports", () => {
   }
   assert.match(proseOf(pages.get("/privacy/")), /skips the password fields Windows reports as password fields/);
 });
+
+test("the privacy page lists the report the app sends, no more and no less", () => {
+  // app/src-tauri/src/usage.rs: the envelope is version, target ("windows") and period; no channel or
+  // processor; no shortcut counter; Windows 11 21H2 has its own bucket; spell check and typing are p99 only.
+  const privacy = proseOf(pages.get("/privacy/"));
+  assert.doesNotMatch(privacy, /release channel|processor type|x64 or ARM|keyboard shortcut/i);
+  assert.match(privacy, /Windows 10 22H2, Windows 11 21H2, 22H2, 23H2, 24H2, 25H2, or newer/);
+  assert.match(privacy, /the slowest time unflub took to type a fix, and the slowest Windows spell check/);
+  const app = readFileSync(new URL("../../app/src/i18n/en.ts", import.meta.url), "utf8");
+  const features = app.match(/"privacy\.sent\.features\.text": "([^"]*)"/)?.[1] ?? "";
+  assert.ok(features, "en.ts has privacy.sent.features.text");
+  assert.doesNotMatch(features, /shortcut/i, "the app lists a shortcut counter it never sends");
+});
