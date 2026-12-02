@@ -1306,7 +1306,7 @@ pub fn run() {
                 &local_dir,
             );
             // First, so a panic anywhere after this leaves a report.
-            let (crashes, crashed_last_time) = crash::install(
+            let (crashes, count_crash) = crash::install(
                 &data_dir,
                 &version,
                 info.managed.disable_crash_reports,
@@ -1335,7 +1335,7 @@ pub fn run() {
                 local_dir.clone(),
                 info.managed.effective(settings.clone()).share_usage_stats,
             );
-            if crashed_last_time {
+            if count_crash {
                 usage.crash();
             }
             usage.start_paused(!settings.enabled);
@@ -1390,6 +1390,17 @@ pub fn run() {
             );
             *app.state::<AppState>().engine.lock().unwrap() = Some(engine);
             build_tray(handle, enabled)?;
+            // A crash relaunch keeps the crashed copy's pause.
+            let pause = relaunch::pause_from_args(
+                std::env::args(),
+                std::time::Instant::now(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs()),
+            );
+            if pause.active() && enabled {
+                controls::set_pause(handle, pause);
+            }
             #[cfg(windows)]
             {
                 controls::sync_shortcut(handle);
@@ -1431,18 +1442,25 @@ pub fn run() {
             usage::spawn(handle.clone());
             let background = std::env::args().any(|a| a == BACKGROUND_ARG);
             let welcome = !current_settings(handle).onboarded;
-            // A crash relaunch stays in the tray, where a waiting crash report shows as usual.
-            if perf_idle.is_none()
-                && !after_crash
-                && (first_run || welcome || !background || updated)
-            {
+            // A crash relaunch stays in the tray, where a waiting crash report shows as usual,
+            // unless the first-run tour wasn't finished.
+            let show = if after_crash {
+                welcome
+            } else {
+                first_run || welcome || !background || updated
+            };
+            if perf_idle.is_none() && show {
                 open_settings(handle, updated.then_some("about"));
             }
-            if std::env::args().any(|a| a == relaunch::TEST_PANIC_ARG) {
+            if relaunch::test_panic_requested(
+                std::env::args(),
+                std::env::var_os(relaunch::TEST_PANIC_ENV),
+            ) {
                 let _ = std::thread::Builder::new()
                     .name("unflub-test-panic".into())
                     .spawn(|| {
                         std::thread::sleep(std::time::Duration::from_secs(5));
+                        relaunch::mark_test_panic();
                         panic!("{} asked for a panic", relaunch::TEST_PANIC_ARG);
                     });
             }

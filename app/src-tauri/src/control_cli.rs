@@ -77,19 +77,24 @@ fn parse(args: &[&str]) -> Result<Request, &'static str> {
 }
 
 /// Arguments that start the tray app rather than a CLI command: none, a login start, a perf
-/// run, a crash relaunch (`relaunch.rs`), or the hidden `--test-panic`.
+/// run, a crash relaunch (`relaunch.rs`, maybe with its pause), or the hidden `--test-panic`.
 fn starts_app(args: &[OsString]) -> bool {
-    use crate::relaunch::{AFTER_CRASH_ARG, TEST_PANIC_ARG};
+    use crate::relaunch::{AFTER_CRASH_ARG, PAUSED_UNTIL_ARG, TEST_PANIC_ARG};
+    let number = |n: &OsString| n.to_str().and_then(|n| n.parse::<u64>().ok()).is_some();
     match args {
         [] => true,
         [flag] => flag == crate::BACKGROUND_ARG || flag == TEST_PANIC_ARG,
         [flag, dir] => flag == crate::PERF_IDLE_ARG && !dir.is_empty(),
-        [background, flag, pid] => {
+        [background, flag, pid, rest @ ..] => {
             background == crate::BACKGROUND_ARG
                 && flag == AFTER_CRASH_ARG
                 && pid.to_str().and_then(|p| p.parse::<u32>().ok()).is_some()
+                && match rest {
+                    [] => true,
+                    [flag, pause] => flag == PAUSED_UNTIL_ARG && number(pause),
+                    _ => false,
+                }
         }
-        _ => false,
     }
 }
 
@@ -315,6 +320,16 @@ mod tests {
         assert!(starts_app(&os(&["--perf-idle", "C:/tmp/x"])));
         assert!(starts_app(&os(&["--background", "--after-crash", "4242"])));
         assert!(starts_app(&os(&["--test-panic"])));
+        let relaunch = ["--background", "--after-crash", "4242", "--paused-until"];
+        let with = |pause: &str| {
+            let mut list = relaunch.to_vec();
+            list.push(pause);
+            os(&list)
+        };
+        assert!(starts_app(&with("18446744073709551615")));
+        assert!(starts_app(&with("1800000900")));
+        assert!(!starts_app(&with("soon")));
+        assert!(!starts_app(&os(&relaunch)));
         assert!(!starts_app(&os(&["--background", "--after-crash", "x"])));
         assert!(!starts_app(&os(&["--after-crash", "4242"])));
         assert!(!starts_app(&os(&["--perf-idle", ""])));
