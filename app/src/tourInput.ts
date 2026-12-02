@@ -6,10 +6,12 @@ const MODIFIERS = new Set(["Control", "Alt", "AltGraph", "Meta"]);
 /** What to send to the practice engine, and which key to apply if it passes. */
 export function practiceInput(event: KeyboardEvent) {
   const { key, repeat, ctrlKey, metaKey, altKey, shiftKey, isComposing } = event;
-  if (isComposing || MODIFIERS.has(key)) return null;
+  // A dead key, AltGr ones included, types nothing yet: the next key brings the character.
+  if (isComposing || MODIFIERS.has(key) || key === "Dead") return null;
   // Ctrl+Alt is AltGr on Windows (@ on a German layout, ł on Polish). The browser types the
   // character, if the layout has one, and it reaches the engine through `practiceText`.
-  if (ctrlKey && altKey && !metaKey && [...key].length === 1) return null;
+  const altGr = event.getModifierState?.("AltGraph") || (ctrlKey && altKey && !metaKey);
+  if (altGr && [...key].length === 1) return null;
   if (ctrlKey || metaKey || altKey || key === "Shift" || key === "Tab") {
     return { sent: "Reset", key: null, preventDefault: false };
   }
@@ -65,4 +67,34 @@ export function practiceText(event: Pick<InputEvent, "inputType" | "data" | "isC
 export function practiceCommit(value: string, caret: number, data: string): { strip: string; keys: string[] } | "keep" | null {
   if (!data) return null;
   return caret === value.length && value.endsWith(data) ? { strip: data, keys: textKeys(data) } : "keep";
+}
+
+/**
+ * Holds the practice box's engine answers while an IME composes: applying one would rewrite the
+ * text being composed. `pass` resolves at once when nothing composes, else when it ends.
+ */
+export class CompositionGate {
+  composing = false;
+  private waiting: (() => void)[] = [];
+
+  pass(): Promise<void> {
+    return this.composing ? new Promise((resolve) => this.waiting.push(resolve)) : Promise.resolve();
+  }
+
+  start() {
+    this.composing = true;
+  }
+
+  end() {
+    this.composing = false;
+    for (const resolve of this.waiting.splice(0)) resolve();
+  }
+}
+
+/**
+ * The box without the compositions committed at its end (oldest first), so answers that came
+ * before them can be applied; the compositions are then typed again from their own answers.
+ */
+export function dropCommitted(text: string, committed: string[]): string {
+  return committed.reduceRight((s, cut) => (s.endsWith(cut) ? s.slice(0, -cut.length) : s), text);
 }

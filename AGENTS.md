@@ -161,7 +161,7 @@ Repo is private until v0.1, then flipped public.
 - The hook ignores unflub's own exe (HookOptions.excluded_apps), so Settings is never autocorrected; the first-run
   tour's practice box uses a separate engine over IPC (`tour.rs`). Its keydowns go there one by one; text that comes
   without a predictable key (AltGr, voice typing, touch keyboards) comes through the native `beforeinput`, and an IME
-  composition is left alone until `compositionend`, then dropped and re-sent so its words are still checked
+  composition is left alone (engine answers wait) until `compositionend`, then dropped and re-sent so its words are checked
   (`app/src/tourInput.ts`, #92). CI runs `node --test "src/*.test.mjs"` in `app`. The adapter's hook watchdog (GetLastInputInfo vs
   last callback, plus resume/unlock re-arm) reinstalls dropped LL hooks (`HookEvent::HooksReinstalled`). Its backoff
   resets only after a real callback following a reinstall, and a resume re-arms once (`ResumeGate`); both are pure
