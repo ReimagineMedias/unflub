@@ -290,6 +290,8 @@ button.link { border: 0; padding: 0; background: none; color: var(--link, var(--
 /* Tour (first run, and from the tray or About) */
 .shell.single { grid-template-columns: 1fr; }
 .tour { max-width: 580px; margin: 0 auto; padding-top: 4px; min-height: 100%; display: flex; flex-direction: column; }
+/* Save and file errors above the tour line up with it. */
+.shell.single .banner { max-width: 580px; margin-inline: auto; }
 .tour-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
 .tour-logo { width: 36px; height: 36px; }
 .tour-head .dots { margin-left: auto; display: flex; gap: 6px; }
