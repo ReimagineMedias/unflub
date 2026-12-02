@@ -23,11 +23,16 @@ function Big({ label, day }: { label: string; day: StatsDay }) {
 export function StatsPage({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
   useEffect(() => reportUsage("stats_page_view"), []);
   const [view, setView] = useState<StatsView | null>(null);
+  const [failed, setFailed] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
   useEffect(() => {
     let live = true;
-    const load = () => statsView().then((v) => live && setView(v));
+    const load = () => statsView().then((v) => {
+      if (!live) return;
+      setView(v);
+      setFailed(false);
+    }, () => live && setFailed(true));
     void load();
     // Fresh numbers while the page is open; nothing runs when it isn't.
     const timer = window.setInterval(load, 4000);
@@ -37,7 +42,14 @@ export function StatsPage({ settings, update }: { settings: Settings; update: (p
     };
   }, []);
 
-  if (!view) return null;
+  // The title renders at once, so a page change can move focus to it before the numbers arrive.
+  const head = (
+    <>
+      <h1>{t("stats.title")}</h1>
+      <p className="lead">{t("stats.lead")}</p>
+    </>
+  );
+  if (!view) return <>{head}{failed && <p className="banner" role="alert">{t("stats.error")}</p>}</>;
   const all = view.allTime;
   const peak = Math.max(0, ...view.last30);
   const personal = new Set(settings.personalWords.map(wordKey));
@@ -45,8 +57,7 @@ export function StatsPage({ settings, update }: { settings: Settings; update: (p
 
   return (
     <>
-      <h1>{t("stats.title")}</h1>
-      <p className="lead">{t("stats.lead")}</p>
+      {head}
       <div className="bigs">
         <Big label={t("stats.today")} day={view.today} />
         <Big label={t("stats.week")} day={view.week} />
