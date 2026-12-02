@@ -18,6 +18,7 @@ import { DictionaryPage } from "./DictionaryPage";
 import { CrashReportPreview } from "./ReportPreview";
 import { StatsPage } from "./StatsPage";
 import { Tour } from "./Tour";
+import { finishTour } from "./tourFinish";
 import { LIMITS, type AppInfo, type EngineMode, type PauseControls, type RemoteMessage, type Settings, type SystemLook, type Theme, type UndoMode, type UpdateStatus } from "./types";
 
 type Page = "general" | "correction" | "appearance" | "apps" | "dictionary" | "stats" | "privacy" | "about";
@@ -346,12 +347,29 @@ export default function App() {
     void answerCrashReport(a);
   };
 
+  /** The first run stays on the tour while `onboarded` saves, so a failed save shows its banner
+   * there and the tour isn't remounted at step 1. */
+  const closeTour = () => finishTour(latest.current?.onboarded ? null : () => {
+    setTouring(true);
+    update({ onboarded: true });
+    return flush();
+  }, () => setTouring(false));
+
   if (!settings) return null;
   const s = settings;
+  const errorBanners = (
+    <>
+      {fileError && <p className="banner" role="alert">{t("settings.fileError", { message: fileError })}</p>}
+      {saveError && <p className="banner" role="alert">{t("settings.saveError", { message: saveError })}</p>}
+    </>
+  );
   if (!s.onboarded || touring) {
     return (
       <div className="shell single">
-        <main><Tour settings={s} info={info} update={update} onClose={() => setTouring(false)} /></main>
+        <main>
+          {errorBanners}
+          <Tour settings={s} info={info} update={update} onClose={closeTour} />
+        </main>
       </div>
     );
   }
@@ -387,8 +405,7 @@ export default function App() {
       </nav>
 
       <main>
-        {fileError && <p className="banner" role="alert">{t("settings.fileError", { message: fileError })}</p>}
-        {saveError && <p className="banner" role="alert">{t("settings.saveError", { message: saveError })}</p>}
+        {errorBanners}
         <Banners crash={crash} onCrash={answerCrash} interference={interference} update={u} autoUpdate={s.autoUpdate}
           onInstall={install} onDetails={() => setPage("about")} />
 
