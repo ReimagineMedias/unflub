@@ -12,6 +12,7 @@ import { t, type StringKey } from "./i18n";
 import { LINKS, isExternalUrl } from "./links";
 import { PillPreview } from "./PillPreview";
 import { powerState } from "./powerState";
+import { settingsErrorKey } from "./settingsError";
 import { PrivacyPage } from "./PrivacyPage";
 import { DictionaryPage } from "./DictionaryPage";
 import { CrashReportPreview } from "./ReportPreview";
@@ -285,7 +286,7 @@ export default function App() {
         await setSettings(next, removed);
         saved = true;
       } catch (reason) {
-        setSaveError(String(reason));
+        setSaveError(t(settingsErrorKey(reason)));
       } finally {
         saving.current -= 1;
       }
@@ -611,7 +612,8 @@ export default function App() {
                   unsaved.current = null;
                   dirty.current = {};
                   removedWords.current.clear();
-                  void resetSettings().then(show);
+                  setSaveError(null);
+                  resetSettings().then(show, (reason) => setSaveError(t(settingsErrorKey(reason))));
                 }}>{confirmReset ? t("about.reset.confirm") : t("about.reset.button")}</button>
                 <span className="sr-only" role="status">{confirmReset ? t("about.reset.status") : ""}</span>
               </Row>

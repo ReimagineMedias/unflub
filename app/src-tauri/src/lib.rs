@@ -142,6 +142,13 @@ fn get_settings(app: AppHandle) -> serde_json::Value {
     for_window(&current_settings(&app))
 }
 
+/// A failed settings change as the window gets it: a stable code it shows in its own words
+/// (`app/src/settingsError.ts`, #214). The English detail goes to the log.
+fn refusal_for_window(error: &std::io::Error) -> &'static str {
+    eprintln!("settings: {error}");
+    settings::error_code(error)
+}
+
 /// `removed`: personal words the user removed in the window since its last save. A word the
 /// engine learned and the window showed is then not merged back in.
 #[tauri::command]
@@ -149,7 +156,7 @@ fn set_settings(
     app: AppHandle,
     mut settings: serde_json::Map<String, serde_json::Value>,
     removed: Option<Vec<String>>,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, &'static str> {
     let state = app.state::<AppState>();
     let removed = removed.unwrap_or_default();
     let mut pending = Vec::new();
@@ -169,7 +176,7 @@ fn set_settings(
         }
         Ok(())
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| refusal_for_window(&e))?;
     app.state::<Usage>().personal_words_added(added);
     // Saved to disk now; words learned during the save stay pending.
     if changes_words {
@@ -185,17 +192,17 @@ fn set_settings(
 fn import_dictionary(
     app: AppHandle,
     additions: dictionary::Additions,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, &'static str> {
     let count = additions.words.len() as u64;
     // Through the same checked save as the window: a rejected batch writes nothing.
     let saved = update_settings_checked(&app, |current| additions.append_to(current))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| refusal_for_window(&e))?;
     app.state::<Usage>().personal_words_added(count);
     Ok(for_window(&saved))
 }
 
 #[tauri::command]
-fn reset_settings(app: AppHandle) -> Result<serde_json::Value, String> {
+fn reset_settings(app: AppHandle) -> Result<serde_json::Value, &'static str> {
     let state = app.state::<AppState>();
     let info = *app.state::<AppInfo>();
     let saved = update_settings_checked(&app, |current| {
@@ -219,7 +226,7 @@ fn reset_settings(app: AppHandle) -> Result<serde_json::Value, String> {
         };
         Ok(())
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| refusal_for_window(&e))?;
     state.pending_learned.lock().unwrap().clear();
     Ok(for_window(&saved))
 }
