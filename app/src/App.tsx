@@ -421,7 +421,7 @@ export default function App() {
               <Row label={t("correction.confidence")} hint={t("correction.confidence.hint")}>
                 <Slider label={t("correction.confidence")} min={0} max={1} step={0.05} value={s.confidence}
                   onChange={(v) => update({ confidence: v }, true)} onCommit={flush}
-                  format={(v) => (v < 0.35 ? t("correction.confidence.eager") : v > 0.75 ? t("correction.confidence.cautious") : t("correction.confidence.balanced"))} />
+                  format={(v) => (v < 0.35 ? t("correction.confidence.eager") : v > 0.75 ? t("correction.confidence.cautious") : t("correction.confidence.moderate"))} />
               </Row>
               <Row label={t("correction.minLen")} hint={t("correction.minLen.hint")}>
                 <Slider label={t("correction.minLen.label")} min={1} max={6} step={1} value={s.minWordLen}
