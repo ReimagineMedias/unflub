@@ -3,7 +3,7 @@ import { reportUsage, tourKey, tourReset } from "./api";
 import { AppIcon, Disclosure, ExternalLink, Row, Switch, SuccessNote } from "./components";
 import { t } from "./i18n";
 import { LINKS } from "./links";
-import { practiceInput } from "./tourInput";
+import { ownUndoSetting, practiceInput } from "./tourInput";
 import type { AppInfo, Settings, TourAction } from "./types";
 
 /** `asking`: a first Backspace is held and the pill asks "Undo?" until the next key. */
@@ -115,7 +115,8 @@ export function Tour({ settings: s, info, update, onClose }: {
   const [fixed, setFixed] = useState(false);
   const [undone, setUndone] = useState<string | null>(null);
   const managed = info?.managed;
-  const learn = s.learnAfterUndos;
+  // The practice box shows the defaults; say so when the user's own setting is different.
+  const own = ownUndoSetting(s);
   const root = useRef<HTMLDivElement>(null);
   const shownStep = useRef(step);
 
@@ -175,11 +176,9 @@ export function Tour({ settings: s, info, update, onClose }: {
           <p className="lead">{t("tour.undo.lead")}</p>
           <PracticeBox onAction={(a) => a.kind === "undo" && setUndone(a.original)} />
           {undone
-            ? <SuccessNote>{learn === 0
-              ? t("tour.undo.done.never")
-              : t(learn === 1 ? "tour.undo.done.one" : "tour.undo.done.many", { n: learn })}
-            </SuccessNote>
+            ? <SuccessNote>{t("tour.undo.done")}</SuccessNote>
             : <p className="tour-note">{t("tour.undo.waiting")}</p>}
+          {own && <p className="tour-note">{t("tour.undo.yours", { undo: t(own.undo), learn: t(own.learn, { n: own.n }) })}</p>}
         </>
       )}
 
