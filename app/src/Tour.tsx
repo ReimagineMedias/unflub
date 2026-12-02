@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type CompositionEvent, type KeyboardEvent } from "react";
 import { reportUsage, tourKey, tourReset } from "./api";
 import { AppIcon, Disclosure, ExternalLink, Row, Switch, SuccessNote } from "./components";
 import { t } from "./i18n";
 import { LINKS } from "./links";
-import { practiceInput } from "./tourInput";
+import { practiceCommit, practiceInput, practiceText } from "./tourInput";
 import type { AppInfo, Settings, TourAction } from "./types";
 
 /** `asking`: a first Backspace is held and the pill asks "Undo?" until the next key. */
@@ -11,7 +11,8 @@ type Pill = { from: string; to: string; kind: "fixed" | "undone" | "asking" } | 
 
 /**
  * The practice box. The keyboard hook leaves unflub's own windows alone, so each key goes to a
- * separate engine in Rust (`tour.rs`) and the answer is applied here, pill included.
+ * separate engine in Rust (`tour.rs`) and the answer is applied here, pill included. Text that
+ * comes without a key (AltGr, voice typing, touch keyboards, an IME) goes the same way (#92).
  */
 function PracticeBox({ onAction }: { onAction: (a: TourAction) => void }) {
   const [text, setText] = useState("");
@@ -20,19 +21,31 @@ function PracticeBox({ onAction }: { onAction: (a: TourAction) => void }) {
   const needsReset = useRef(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const hide = useRef<number | undefined>(undefined);
+  // While an IME composes, the box shows what the browser has; `keep` lets one edit through.
+  const composing = useRef(false);
+  const keep = useRef(false);
+  const onBeforeInput = useRef<(e: InputEvent) => void>(() => {});
 
   useEffect(() => {
     queue.current = queue.current.then(tourReset).catch(() => {
       needsReset.current = true;
     });
-    box.current?.focus();
-    return () => window.clearTimeout(hide.current);
+    const el = box.current;
+    el?.focus();
+    // React's onBeforeInput has no inputType, so listen for the browser's own event.
+    const listener = (e: InputEvent) => onBeforeInput.current(e);
+    el?.addEventListener("beforeinput", listener);
+    return () => {
+      el?.removeEventListener("beforeinput", listener);
+      window.clearTimeout(hide.current);
+    };
   }, []);
 
-  // The caret stays at the end: the engine only knows what was typed in order.
+  // The caret stays at the end: the engine only knows what was typed in order. Moving it would
+  // break a composition, so wait for that to end.
   useEffect(() => {
     const el = box.current;
-    if (el) el.selectionStart = el.selectionEnd = el.value.length;
+    if (el && !composing.current) el.selectionStart = el.selectionEnd = el.value.length;
   }, [text]);
 
   const dropLast = (s: string) => Array.from(s).slice(0, -1).join("");
@@ -61,26 +74,69 @@ function PracticeBox({ onAction }: { onAction: (a: TourAction) => void }) {
     onAction(a);
   };
 
+  /**
+   * Sends keys to the engine in order, then applies every answer at once. `strip` is text the box
+   * already shows (a finished composition) that these keys type again.
+   */
+  const send = (keys: { sent: string; key: string | null }[], strip = "") => {
+    queue.current = queue.current.then(async () => {
+      const steps: [string, TourAction][] = [];
+      let failed = false;
+      if (needsReset.current) {
+        try {
+          for (const a of await tourKey("Reset")) if (a.kind !== "pass") steps.push(["", a]);
+          needsReset.current = false;
+        } catch {
+          failed = true;
+        }
+      }
+      for (const { sent, key } of keys) {
+        let actions: TourAction[] = [{ kind: "pass" }];
+        if (!failed) {
+          try {
+            actions = await tourKey(sent);
+          } catch {
+            // The failed call may have reached Rust. Reset before trusting another correction.
+            needsReset.current = true;
+            failed = true;
+          }
+        }
+        // A release comes first even for keys the box doesn't type (arrows).
+        for (const a of actions) if (key || a.kind !== "pass") steps.push([key ?? "", a]);
+      }
+      if (strip) setText((s) => (s.endsWith(strip) ? s.slice(0, -strip.length) : s));
+      for (const [key, a] of steps) apply(key, a);
+    });
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const input = practiceInput(e.nativeEvent);
     if (!input) return;
     const { sent, key, preventDefault } = input;
     if (preventDefault) e.preventDefault();
-    queue.current = queue.current.then(async () => {
-      let actions: TourAction[] = [{ kind: "pass" }];
-      try {
-        if (needsReset.current) {
-          for (const a of await tourKey("Reset")) if (a.kind !== "pass") apply("", a);
-          needsReset.current = false;
-        }
-        actions = await tourKey(sent);
-      } catch {
-        // The failed call may have reached Rust. Reset before trusting another correction.
-        needsReset.current = true;
-      }
-      // A release comes first even for keys the box doesn't type (arrows).
-      for (const a of actions) if (key || a.kind !== "pass") apply(key ?? "", a);
-    });
+    send([{ sent, key }]);
+  };
+
+  // Text no keydown took: AltGr characters, voice typing, touch keyboards.
+  onBeforeInput.current = (e) => {
+    keep.current = false;
+    if (composing.current) return;
+    const keys = practiceText(e);
+    if (keys === "keep") {
+      keep.current = true;
+      send([{ sent: "Reset", key: null }]);
+    } else if (keys) {
+      e.preventDefault();
+      send(keys.map((k) => ({ sent: k, key: k })));
+    }
+  };
+
+  const onCompositionEnd = (e: CompositionEvent<HTMLTextAreaElement>) => {
+    composing.current = false;
+    const el = e.currentTarget;
+    const commit = practiceCommit(el.value, el.selectionEnd, e.data);
+    if (commit === "keep") send([{ sent: "Reset", key: null }]);
+    else if (commit) send(commit.keys.map((k) => ({ sent: k, key: k })), commit.strip);
   };
 
   return (
@@ -96,7 +152,13 @@ function PracticeBox({ onAction }: { onAction: (a: TourAction) => void }) {
         )}
       </div>
       <p className="sr-only" aria-live="polite">{pill ? t(`tour.pill.${pill.kind}`, { from: pill.from, to: pill.to }) : ""}</p>
-      <textarea ref={box} value={text} onChange={() => {}} onKeyDown={onKeyDown} onPaste={(e) => e.preventDefault()}
+      <textarea ref={box} value={text} onKeyDown={onKeyDown} onPaste={(e) => e.preventDefault()}
+        onChange={(e) => {
+          // Anything else the box didn't predict is put back.
+          if (composing.current || keep.current) setText(e.currentTarget.value);
+          keep.current = false;
+        }}
+        onCompositionStart={() => { composing.current = true; }} onCompositionEnd={onCompositionEnd}
         onDrop={(e) => e.preventDefault()} placeholder={t("tour.box.placeholder")} aria-label={t("tour.box")}
         spellCheck={false} autoCorrect="off" autoCapitalize="off" rows={3} />
     </div>
