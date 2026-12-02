@@ -180,23 +180,25 @@ pub const TAB: Stroke = Stroke::Vk {
 /// A correction's keystrokes: `delete` characters before the caret become `insert`, which ends
 /// with the boundary key the user pressed.
 ///
-/// The boundary is typed **first**, then deleted along with the word, then the fixed word and
-/// the boundary are typed. Fields with inline autocomplete (Excel, the browser address bar,
-/// some combo boxes) have the suggested tail selected after the word; a first Backspace would
-/// only remove that selection, leaving one letter behind (`teh` + Space became `tthe `).
-/// Typing replaces the selection and closes the suggestion. Two more events, the same text
-/// everywhere else.
+/// `last_typed`, the word's own last letter, is typed **first** again, then deleted along with
+/// the word, then the fixed word and the boundary are typed. Fields with inline autocomplete
+/// (Excel, the browser address bar, some combo boxes) have the suggested tail selected after
+/// the word; a first Backspace would only remove that selection, leaving one letter behind
+/// (`teh` + Space became `tthe `, #108 the same with Enter). Typing replaces the selection and
+/// closes the suggestion. Two more events, the same text everywhere else.
 ///
-/// Enter and Tab can't go first (they would send or commit what is there). A space instead
-/// would let Word-style AutoCorrect change the word before it is deleted (#42), so those type
-/// `last_typed`, the word's own last letter, again: a letter replaces the selection too and
-/// sets off no app's autocorrect (#108: `teh` + Enter with `ran` suggested became `tthe`).
-/// Without a letter to repeat they keep the plain order ([`plan`]).
+/// A letter, not the boundary: Word, Outlook and Google Docs fix words of their own when a
+/// space or punctuation follows, so a boundary typed first let them rewrite the word before
+/// our Backspaces counted it (#42: `dont ` became `ddon't `, `untill ` ate the space before
+/// it). A letter sets off no app's autocorrect, and Enter or Tab would send or commit what is
+/// there. Without a letter or digit to repeat, a space or punctuation boundary still goes
+/// first, and Enter and Tab keep the plain order ([`plan`]).
 pub fn plan_correction(delete: usize, insert: &str, last_typed: Option<char>) -> Vec<Stroke> {
     let first = match insert.chars().last() {
-        Some(b) if unflub_core::undoable_boundary(b) => Some(b),
-        Some(_) => last_typed.filter(|c| c.is_alphanumeric()),
         None => None,
+        Some(b) => last_typed
+            .filter(|c| c.is_alphanumeric())
+            .or(Some(b).filter(|&b| unflub_core::undoable_boundary(b))),
     };
     match first {
         Some(c) => {
@@ -1065,15 +1067,39 @@ mod tests {
         text
     }
 
-    /// Review S2: inline autocomplete selects a suggested tail after the word. Typing the
-    /// boundary first replaces it; then the word and that boundary go.
+    /// [`into_field`] in an app with its own autocorrect (Word, Outlook, Google Docs): a space
+    /// or punctuation typed after a word in `rules` rewrites that word first.
+    fn into_autocorrecting_field(text: &str, strokes: &[Stroke], rules: &[(&str, &str)]) -> String {
+        let is_word = |c: char| c.is_alphanumeric() || c == '\'';
+        let mut text = text.to_string();
+        for s in strokes {
+            text = into_field(&text, 0, std::slice::from_ref(s));
+            let Some(b) = text.chars().last().filter(|&c| !is_word(c)) else {
+                continue;
+            };
+            let before = &text[..text.len() - b.len_utf8()];
+            let start = before
+                .char_indices()
+                .rev()
+                .find(|&(_, c)| !is_word(c))
+                .map_or(0, |(i, c)| i + c.len_utf8());
+            if let Some((_, to)) = rules.iter().find(|(from, _)| before[start..] == **from) {
+                text = format!("{}{to}{b}", &before[..start]);
+            }
+        }
+        text
+    }
+
+    /// Review S2 and #42: inline autocomplete selects a suggested tail after the word. The
+    /// word's last letter goes first and replaces it; then the word and that letter go. A
+    /// space or punctuation there would set off the app's own autocorrect.
     #[test]
-    fn corrections_type_the_boundary_first() {
+    fn corrections_type_a_letter_first() {
         let u = |c: char| Stroke::Unit(c as u16);
         assert_eq!(
             plan_correction(3, "the ", Some('h')),
             vec![
-                u(' '),
+                u('h'),
                 BACKSPACE,
                 BACKSPACE,
                 BACKSPACE,
@@ -1084,16 +1110,128 @@ mod tests {
                 u(' '),
             ]
         );
-        assert_eq!(plan_correction(3, "the.", Some('h'))[0], u('.'));
+        for insert in ["the.", "the,", "the?", "the!", "the)"] {
+            assert_eq!(
+                plan_correction(3, insert, Some('h'))[0],
+                u('h'),
+                "{insert:?}"
+            );
+        }
+        assert_eq!(plan_correction(3, "ab1 ", Some('2'))[0], u('2'));
         // Both kinds of field: plain, and one with "ran" selected after "teh".
         for selected in ["", "ran"] {
-            let field = format!("ok teh{selected}");
-            let plan = plan_correction(3, "the ", Some('h'));
+            for insert in ["the ", "the."] {
+                let field = format!("ok teh{selected}");
+                let plan = plan_correction(3, insert, Some('h'));
+                assert_eq!(
+                    into_field(&field, selected.len(), &plan),
+                    format!("ok {insert}"),
+                    "{selected:?}"
+                );
+            }
+        }
+        // Without a letter or digit to repeat, the boundary still goes first.
+        for last in [None, Some('\'')] {
+            let plan = plan_correction(3, "the ", last);
+            assert_eq!(plan[0], u(' '), "{last:?}");
+            assert_eq!(into_field("ok tehran", 3, &plan), "ok the ", "{last:?}");
+        }
+    }
+
+    /// #42: Word, Outlook and Google Docs fix words of their own when a space or punctuation
+    /// follows. With the boundary typed first, they rewrote the word before our Backspaces
+    /// counted it: `dont ` became `ddon't `, `untill ` ate the space before it. A letter first
+    /// sets nothing off, so the app only ever sees the finished fix.
+    #[test]
+    fn the_apps_own_autocorrect_never_sees_the_typo() {
+        let rules = [("dont", "don't"), ("untill", "until"), ("teh", "the")];
+        // The old boundary-first order, to show the field simulation catches the bug.
+        let boundary_first = |delete: usize, insert: &str| {
+            let b = insert.chars().last().unwrap();
+            [
+                plan(0, b.encode_utf8(&mut [0; 4])),
+                plan(delete + 1, insert),
+            ]
+            .concat()
+        };
+        let field = into_autocorrecting_field;
+        assert_eq!(
+            field("ok dont", &boundary_first(4, "don't "), &rules),
+            "ok ddon't "
+        );
+        assert_eq!(
+            field("ok untill", &boundary_first(6, "until "), &rules),
+            "okuntil "
+        );
+        for (text, delete, insert, want) in [
+            ("ok dont", 4, "don't ", "ok don't "),
+            ("ok untill", 6, "until ", "ok until "),
+            ("ok untill", 6, "until.", "ok until."),
+            ("ok untill", 6, "until,", "ok until,"),
+            ("ok teh", 3, "the ", "ok the "),
+            ("ok dont", 4, "don't\n", "ok don't\n"),
+        ] {
+            let last = text.chars().last();
+            let plan = plan_correction(delete, insert, last);
+            assert_eq!(field(text, &plan, &rules), want, "{insert:?}");
+        }
+    }
+
+    /// #42 and undo: a space fix typed letter-first, then a double Backspace (the first held,
+    /// the second undoes), gives back exactly what was typed, through the real engine and the
+    /// keys the hook sends.
+    #[test]
+    fn undo_after_a_letter_first_fix_restores_the_typing() {
+        use unflub_core::{Action, Config, Context, Engine, Key};
+        let none = ShiftKeys::default();
+        let mut engine = Engine::new(
+            Config {
+                user_rules: vec![
+                    ("dont".into(), "don't".into()),
+                    ("untill".into(), "until".into()),
+                ],
+                ..Config::default()
+            },
+            None,
+        );
+        let ctx = Context::default();
+        for (word, boundary, fixed) in [
+            ("dont", ' ', "don't "),
+            ("untill", ' ', "until "),
+            ("untill", ',', "until,"),
+        ] {
+            engine.on_key(Key::Reset, &ctx);
+            let typed = format!("ok {word}");
+            for c in typed.chars() {
+                let key = if c == ' ' {
+                    Key::Boundary(c)
+                } else {
+                    Key::Char(c)
+                };
+                assert_eq!(engine.on_key(key, &ctx), Action::Pass, "{c:?}");
+            }
+            // The hook's calls (`State::inject`).
+            let Action::Replace(fix) = engine.on_key(Key::Boundary(boundary), &ctx) else {
+                panic!("{word:?} not fixed");
+            };
+            let strokes = plan_correction(fix.delete, &fix.insert, fix.original.chars().last());
             assert_eq!(
-                into_field(&field, selected.len(), &plan),
-                "ok the ",
-                "{selected:?}"
+                strokes[0],
+                Stroke::Unit(word.chars().last().unwrap() as u16)
             );
+            let events = key_events(&with_keys(strokes, &Us, none), none);
+            let (text, _) = type_into(&typed, none, &events);
+            assert_eq!(text, format!("ok {fixed}"));
+
+            let Action::HoldBackspace(_) = engine.on_key(Key::Backspace, &ctx) else {
+                panic!("first Backspace of {word:?} not held");
+            };
+            let Action::Undo(undo) = engine.on_key(Key::Backspace, &ctx) else {
+                panic!("{word:?} not undone");
+            };
+            let events = key_events(&with_keys(plan(undo.delete, &undo.insert), &Us, none), none);
+            let (text, _) = type_into(&text, none, &events);
+            assert_eq!(text, format!("{typed}{boundary}"));
         }
     }
 
