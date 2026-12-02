@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 import { openExternal } from "./api";
 import { t } from "./i18n";
 import type { ExternalUrl } from "./links";
+import type { PowerState } from "./powerState";
 import { LIMITS } from "./types";
 
 export function Logo({ className }: { className?: string }) {
@@ -105,11 +106,15 @@ export function Switch({ checked, onChange, label, disabled }: {
   );
 }
 
-/** The sidebar's on/off switch for autocorrect: the unflub mark, a label and a knob. */
-export function PowerSwitch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+/** The sidebar's on/off switch for autocorrect: the unflub mark, a label and a knob. Paused by
+ * itself, the switch stays on (it's the user's choice) but looks paused, like the tray icon. */
+export function PowerSwitch({ state, onChange }: { state: PowerState; onChange: (v: boolean) => void }) {
+  const checked = state !== "paused";
+  const selfPaused = state === "self-paused";
   return (
-    <button className="power" role="switch" aria-checked={checked} aria-label={t("general.autocorrect")} onClick={() => onChange(!checked)}>
-      <span className="power-label">{checked ? t("status.on") : t("status.paused")}</span>
+    <button className={selfPaused ? "power self-paused" : "power"} role="switch" aria-checked={checked}
+      aria-label={t(selfPaused ? "status.selfPaused.label" : "general.autocorrect")} onClick={() => onChange(!checked)}>
+      <span className="power-label">{t(selfPaused ? "status.selfPaused" : checked ? "status.on" : "status.paused")}</span>
       <span className="power-knob">
         <svg viewBox="0 0 64 64" aria-hidden="true">
           <path d="M14 18 V36 a10.5 10.5 0 0 0 21 0 V18" fill="none" stroke="currentColor" strokeWidth="7.5" strokeLinecap="round" />
