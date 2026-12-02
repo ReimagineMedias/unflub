@@ -76,12 +76,26 @@ fn parse(args: &[&str]) -> Result<Request, &'static str> {
     }
 }
 
+/// Arguments that start the tray app rather than a CLI command: none, a login start, a perf
+/// run, a crash relaunch (`relaunch.rs`), or the hidden `--test-panic`.
+fn starts_app(args: &[OsString]) -> bool {
+    use crate::relaunch::{AFTER_CRASH_ARG, TEST_PANIC_ARG};
+    match args {
+        [] => true,
+        [flag] => flag == crate::BACKGROUND_ARG || flag == TEST_PANIC_ARG,
+        [flag, dir] => flag == crate::PERF_IDLE_ARG && !dir.is_empty(),
+        [background, flag, pid] => {
+            background == crate::BACKGROUND_ARG
+                && flag == AFTER_CRASH_ARG
+                && pid.to_str().and_then(|p| p.parse::<u32>().ok()).is_some()
+        }
+        _ => false,
+    }
+}
+
 pub fn dispatch(args: impl IntoIterator<Item = OsString>) -> Option<i32> {
     let args: Vec<_> = args.into_iter().collect();
-    if args.is_empty()
-        || matches!(args.as_slice(), [flag] if flag == crate::BACKGROUND_ARG)
-        || matches!(args.as_slice(), [flag, dir] if flag == crate::PERF_IDLE_ARG && !dir.is_empty())
-    {
+    if starts_app(&args) {
         return None;
     }
     // A release build uses the Windows subsystem so a normal tray launch has no console.
@@ -292,6 +306,21 @@ fn handle_request(app: &AppHandle, request: Request) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_starts_are_not_cli_commands() {
+        let os = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
+        assert!(starts_app(&os(&[])));
+        assert!(starts_app(&os(&["--background"])));
+        assert!(starts_app(&os(&["--perf-idle", "C:/tmp/x"])));
+        assert!(starts_app(&os(&["--background", "--after-crash", "4242"])));
+        assert!(starts_app(&os(&["--test-panic"])));
+        assert!(!starts_app(&os(&["--background", "--after-crash", "x"])));
+        assert!(!starts_app(&os(&["--after-crash", "4242"])));
+        assert!(!starts_app(&os(&["--perf-idle", ""])));
+        assert!(!starts_app(&os(&["--get", "enabled"])));
+        assert!(!starts_app(&os(&["--pause"])));
+    }
 
     #[test]
     fn cli_parses_json_and_plain_values() {

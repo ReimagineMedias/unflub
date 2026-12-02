@@ -19,6 +19,7 @@
 //! thread, never the message, with the home folder already cut out. [`take_engine_report`]
 //! turns it into a pending report here, under exactly the same rules as the app's own.
 
+use crate::relaunch::Relaunch;
 use sentry::protocol::{DebugMeta, Event};
 use serde_json::Value;
 use std::{
@@ -77,8 +78,14 @@ pub const ENGINE_MARKER: &str = "engine-crash.json";
 
 /// Install the panic hook and look for a report from the last run. Call once, early in setup.
 /// Returns the state to manage and whether the last run crashed. Under the
-/// `DisableCrashReports` policy a report is only counted, never kept for sending.
-pub fn install(dir: &Path, version: &str, disabled: bool) -> (Crashes, bool) {
+/// `DisableCrashReports` policy a report is only counted, never kept for sending. With
+/// `relaunch`, a panic starts a new copy after the report is written (`relaunch.rs`).
+pub fn install(
+    dir: &Path,
+    version: &str,
+    disabled: bool,
+    relaunch: Option<Relaunch>,
+) -> (Crashes, bool) {
     let pending_path = dir.join("crash-pending.json");
     let crashed_last_time = pending_path.exists();
     let release = format!("unflub@{version}");
@@ -94,6 +101,11 @@ pub fn install(dir: &Path, version: &str, disabled: bool) -> (Crashes, bool) {
                 }
                 let _ = fs::write(&path, bytes);
             }
+        }
+        // Only for aborting release builds (`relaunch::allowed`), so a caught panic never
+        // starts a second copy.
+        if let Some(relaunch) = &relaunch {
+            relaunch.after_panic();
         }
         // The default hook prints the panic payload, which can contain practice-box input.
         #[cfg(all(windows, panic = "abort"))]
