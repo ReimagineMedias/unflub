@@ -125,7 +125,9 @@ pub fn toggle_shortcut(app: &AppHandle) {
 }
 
 /// An empty binding means off. Require two modifiers with a letter or digit so a shortcut
-/// cannot intercept ordinary typing or a single-modifier editing command.
+/// cannot intercept ordinary typing or a single-modifier editing command, and Shift with
+/// Ctrl+Alt: Windows sends AltGr as Ctrl+Alt, so Ctrl+Alt+Q would swallow AltGr+Q ("@" on a
+/// German keyboard).
 pub fn normalise_shortcut(binding: &str) -> Option<String> {
     if binding.trim().is_empty() {
         return Some(String::new());
@@ -150,7 +152,7 @@ pub fn normalise_shortcut(binding: &str) -> Option<String> {
             return None;
         }
     }
-    if modifiers.iter().filter(|&&on| on).count() < 2 {
+    if modifiers.iter().filter(|&&on| on).count() < 2 || modifiers == [true, true, false] {
         return None;
     }
     let mut chord = String::new();
@@ -275,8 +277,12 @@ mod tests {
             Some("Ctrl+Shift+U")
         );
         assert_eq!(
-            normalise_shortcut("Ctrl+Alt+1").as_deref(),
-            Some("Ctrl+Alt+1")
+            normalise_shortcut("alt+shift+1").as_deref(),
+            Some("Alt+Shift+1")
+        );
+        assert_eq!(
+            normalise_shortcut("Shift+Alt+Ctrl+q").as_deref(),
+            Some("Ctrl+Alt+Shift+Q")
         );
         assert_eq!(normalise_shortcut(" ").as_deref(), Some(""));
         for bad in [
@@ -284,6 +290,9 @@ mod tests {
             "Ctrl+A",
             "Ctrl+Ctrl+A",
             "Ctrl+Alt+F4",
+            // AltGr arrives as Ctrl+Alt: these would block AltGr+1 and AltGr+Q.
+            "Ctrl+Alt+1",
+            "Alt+Ctrl+Q",
             "Ctrl++Alt+A",
             "Ctrl+Alt+é",
         ] {

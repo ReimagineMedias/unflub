@@ -269,7 +269,7 @@ impl Settings {
         // clamping a value is appropriate for startup recovery, not a live settings change.
         self.pause_shortcut = crate::controls::normalise_shortcut(&self.pause_shortcut)
             .ok_or_else(|| {
-                invalid("Invalid pauseShortcut. Use two modifiers and a letter or digit.")
+                invalid("Invalid pauseShortcut. Use two modifiers and a letter or digit, and Shift with Ctrl+Alt.")
             })?;
         self.language = self.language.trim().into();
         for app in &mut self.excluded_apps {

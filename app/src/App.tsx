@@ -8,6 +8,7 @@ import {
 } from "./api";
 import { AppIcon, ChipList, ExternalLink, Logo, NavIcon, PowerSwitch, Row, Segmented, Slider, Switch } from "./components";
 import { ReleaseNotes } from "./ReleaseNotes";
+import { shortcutInput } from "./shortcutInput";
 import { t, type StringKey } from "./i18n";
 import { LINKS, isExternalUrl } from "./links";
 import { PillPreview } from "./PillPreview";
@@ -125,8 +126,16 @@ function ShortcutSetting({ binding, unavailable, onPreviewSave }: {
 }) {
   const [draft, setDraft] = useState(binding);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<"invalid" | "save" | null>(null);
+  const [error, setError] = useState<"invalid" | "altgr" | "save" | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  // A saved (or outside) change shows here without remounting, so focus stays on the control.
+  useEffect(() => {
+    setDraft(binding);
+    setError(null);
+  }, [binding]);
+  const canSave = !saving && error !== "altgr" && (draft !== binding || unavailable);
   async function save() {
+    if (!canSave) return;
     setSaving(true);
     setError(null);
     try {
@@ -136,24 +145,38 @@ function ShortcutSetting({ binding, unavailable, onPreviewSave }: {
       setError(reason === "invalid" ? "invalid" : "save");
     } finally {
       setSaving(false);
+      // The Save button is disabled once saved; without this, focus would drop to the page.
+      input.current?.focus();
     }
+  }
+  function onKeyDown(e: KeyboardEvent) {
+    const press = shortcutInput(e);
+    if (!press) return;
+    e.preventDefault();
+    if (press.kind === "save") void save();
+    else if (press.kind === "cancel") { setDraft(binding); setError(null); }
+    else if (press.kind === "clear") { setDraft(""); setError(null); }
+    else if (press.kind === "invalid") setError("invalid");
+    else if ("chord" in press) { setDraft(press.chord); setError(press.kind === "altgr" ? "altgr" : null); }
   }
 
   return (
     <Row stack label={t("general.shortcut")} hint={t("general.shortcut.hint")}>
       <form className="add" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <input aria-label={t("general.shortcut")} placeholder={t("general.shortcut.off")} maxLength={32}
-          autoComplete="off" spellCheck={false} value={draft} onChange={(e) => { setDraft(e.target.value); setError(null); }} />
-        <button type="submit" className="btn" disabled={saving || (draft === binding && !unavailable)}>
+        <input ref={input} aria-label={t("general.shortcut")} placeholder={t("general.shortcut.off")} readOnly
+          autoComplete="off" spellCheck={false} value={draft} onKeyDown={(e) => onKeyDown(e.nativeEvent)} />
+        <button type="submit" className="btn" disabled={!canSave}>
           {t("general.shortcut.save")}
         </button>
       </form>
       {(error || unavailable) && (
-        <small role="status">{t(error ? (error === "invalid" ? "general.shortcut.invalid" : "general.shortcut.failed") : "general.shortcut.unavailable")}</small>
+        <small role="status">{t(error ? ERRORS[error] : "general.shortcut.unavailable")}</small>
       )}
     </Row>
   );
 }
+
+const ERRORS = { invalid: "general.shortcut.invalid", altgr: "general.shortcut.altgr", save: "general.shortcut.failed" } as const;
 
 export default function App() {
   const [settings, setLocal] = useState<Settings | null>(null);
@@ -385,7 +408,7 @@ export default function App() {
                 <Switch label={t("general.autocorrect")} checked={s.enabled && !controls.paused} onChange={changeAutocorrect} />
               </Row>
               {look.platform === "windows" && (
-                <ShortcutSetting key={s.pauseShortcut} binding={s.pauseShortcut}
+                <ShortcutSetting binding={s.pauseShortcut}
                   unavailable={controls.shortcutUnavailable} onPreviewSave={fromApp} />
               )}
               <Row label={t("general.login")} hint={info && !info.loginAllowed ? t("general.login.unavailable") : t("general.login.hint")}>
