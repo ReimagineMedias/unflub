@@ -161,7 +161,12 @@ Repo is private until v0.1, then flipped public.
   input before a foreground switch, is excused (UIPI hides it from LL hooks; #135). A failed keyboard reinstall sends
   `KeyboardHookLost`, retried every watchdog tick; the engine turns it into `Ready { hooked: false }` (#143).
 - Preview the settings UI in a plain browser (`cd app; npx vite`): query params `?welcome` (first run), `?page=tour`,
-  `?update=ready&critical`, `?crash`, `?managed`, `?source=scoop`, `?theme=ink&mode=dark`.
+  `?update=ready&critical`, `?crash`, `?managed`, `?source=scoop`, `?statsError`, `?theme=ink&mode=dark`. Saving in
+  the preview reloads the mock settings, so `?theme`/`?mode` drop after the first change. `npm test` in `app/` (CI)
+  runs `src/*.test.mjs`, including CSS invariants in `layout.test.mjs` (only `main` scrolls, `color-scheme` on body,
+  not the root: a dark root may paint an opaque canvas behind the System theme, unchecked in Tauri). Browser checks
+  (window never scrolls at 880x620 and 680x520, Advanced, Stats focus): `node scripts/check-layout.mjs
+  http://localhost:<vite port>/`, local Chrome, not in CI.
 - Uninstall: Tauri's NSIS template already deletes `HKCU\...\Run\unflub` (not on `/UPDATE`) and has a "Delete the
   application data" checkbox; `app/src-tauri/windows/installer-hooks.nsh` removes the StartupApproved value and
   `HKCU\Software\Reimagine Media (RMGN)\unflub` (MANUKEY follows `bundle.publisher`), and `install-source`;
