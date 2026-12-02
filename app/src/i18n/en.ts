@@ -90,7 +90,7 @@ export const en = {
   "correction.confidence": "Confidence",
   "correction.confidence.hint": "Cautious leaves ambiguous words alone. Eager fixes more.",
   "correction.confidence.eager": "eager",
-  "correction.confidence.balanced": "balanced",
+  "correction.confidence.moderate": "moderate",
   "correction.confidence.cautious": "cautious",
   "correction.minLen": "Shortest word to fix",
   "correction.minLen.label": "Shortest word",
@@ -253,7 +253,7 @@ export const en = {
   // Privacy
   "privacy.title": "Privacy",
   "privacy.lead": "Nothing you type leaves your computer. The code is public.",
-  "privacy.disclosure.lead": "Help us improve unflub. It's free and self-funded.",
+  "privacy.disclosure.lead": "Help us improve unflub.",
   "privacy.disclosure.usage": "Usage counts: how often it fixes words, which settings people use, how fast it runs.",
   "privacy.disclosure.crashes": "Crash reports: what broke, never what you typed.",
   "privacy.managed": "Managed by your organization.",

@@ -65,6 +65,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
    System theme's transparent window an opaque dark canvas. */
 [data-mode="light"] body { color-scheme: light; }
 [data-mode="dark"] body { color-scheme: dark; }
+/* Invalid entries, in the "Undo?" pill's alert red. */
+[data-mode="light"] { --danger: #c0392b; }
+[data-mode="dark"] { --danger: #e06c5f; }
 /* Focus rings are 3:1 against the page: the accent in dark themes, the ink in the light ones. */
 :focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
 
@@ -104,13 +107,17 @@ main { position: relative; overflow-y: auto; padding: 30px 36px 40px;
 main h1:focus { outline: none; }
 main h1 { margin: 0 0 4px; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 main > p.lead { margin: 0 0 22px; color: var(--muted); max-width: 60ch; }
+.lead { text-wrap: pretty; }
+/* A page without a lead line (About) keeps the same gap above its first card. */
+main > h1 + .card { margin-top: 18px; }
 .section-title { margin: 26px 0 8px; font: 12px/1 var(--mono); color: var(--muted); letter-spacing: 0.02em; }
+[data-theme="system"] :is(.section-title, details.exact summary) { font: 600 12px/1 var(--font); letter-spacing: 0; }
 .card { background: var(--surface); border-radius: var(--radius); box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 14px 18px; min-height: 60px; }
 .row + .row { border-top: 1px solid var(--line); }
 /* The label keeps room for its hint; a slider or a wide segment beside it gives way. */
 .row .label { display: flex; flex-direction: column; gap: 2px; flex: 1 1 0; min-width: min(12em, 50%); }
-.row .label span { font-weight: 600; }
+.row .label > span { font-weight: 600; }
 .row .label small { color: var(--muted); font-size: 12.5px; user-select: text; }
 .row.stack { flex-direction: column; align-items: stretch; gap: 12px; }
 
@@ -155,6 +162,7 @@ main > p.lead { margin: 0 0 22px; color: var(--muted); max-width: 60ch; }
 .chip-hint { display: block; margin-top: 6px; }
 .add input, .rule input { flex: 1; min-width: 0; padding: 8px 12px; border-radius: 9px; border: 0; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); user-select: text; }
 .add input:focus, .rule input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--focus, var(--accent)); }
+.add input[aria-invalid="true"], .rule input[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--danger); }
 .btn { border: 0; padding: 8px 14px; border-radius: 9px; cursor: pointer; white-space: nowrap; background: var(--accent); color: var(--accent-ink); font-weight: 600; transition: filter 0.15s; }
 .btn:hover { filter: brightness(1.06); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
@@ -197,10 +205,13 @@ details.exact summary:hover { color: var(--ink); }
 .pill.asking { background: #c0392b; color: #ffffff; }
 [data-mode="dark"] .pill.asking { background: #e06c5f; color: #1b1b1b; }
 .pill.asking strong { font-weight: 700; }
+.pill.asking s { opacity: 0.9; }
 .pill kbd { font: 10.5px/1 var(--mono); padding: 3px 5px; border-radius: 5px; color: var(--pill-key); background: color-mix(in srgb, var(--pill-ink) 12%, transparent); }
 
 .about { display: flex; gap: 18px; align-items: center; user-select: text; }
 .about svg.logo { width: 64px; height: 64px; }
+/* The app icon's espresso square would vanish into dark pages without a ring. */
+[data-mode="dark"] :is(.about svg.logo, .tour-logo) { border-radius: 22.6%; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 22%, transparent); }
 .muted { color: var(--muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 a { color: var(--link, var(--accent)); }
@@ -265,7 +276,7 @@ button.link { border: 0; padding: 0; background: none; color: var(--link, var(--
 .top-words li .arrow { color: var(--muted); text-align: center; }
 .top-words li .fix { font-weight: 600; }
 .top-words li :is(s, .fix) { overflow-wrap: anywhere; }
-.top-words li :is(button, small) { justify-self: end; font-size: 12px; text-align: right; }
+.top-words li :is(button, small) { justify-self: end; font-size: 12px; font-family: var(--font); text-align: right; }
 .top-words li .count { color: var(--muted); font-size: 12px; }
 .top-words li i { position: absolute; left: 18px; bottom: 3px; height: 2px; max-width: calc(100% - 36px); border-radius: 2px; background: color-mix(in srgb, var(--accent) 35%, transparent); }
 
@@ -349,7 +360,7 @@ button.link { border: 0; padding: 0; background: none; color: var(--link, var(--
 .report-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .report-head h2 { margin: 0; font-size: 18px; }
 .report-preview p { color: var(--muted); font-weight: 400; }
-.report-preview pre { max-height: 50vh; overflow: auto; margin: 0; padding: 12px; border-radius: 9px; background: var(--raised);
+.report-preview pre { max-height: 50vh; overflow: auto; margin: 0; padding: 12px; border-radius: 9px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
   font: 12px/1.55 var(--mono); user-select: text; }
 
 .dictionary-transfer { margin-top: 16px; }
