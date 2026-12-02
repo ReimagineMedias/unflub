@@ -43,3 +43,10 @@ export function systemTourKeyAccent(accent: string, dark: boolean): string {
   // mode and white in dark mode, round the resulting gray toward lower contrast.
   return readableAccent(accent, dark ? "#6f6f6f" : "#aeaeae", dark ? 255 : 0, 4.55);
 }
+
+/** Buttons, switches and other accent fills in the System theme, under white (light) or black (dark)
+ * text. Dark mode lifts the accent to a light tint like Windows 11's own dark-mode accent, rather than
+ * stopping at the first shade that passes. */
+export function systemActionAccent(accent: string, dark: boolean): string {
+  return dark ? readableAccent(accent, "#000000", 255, 8.5) : readableAccent(accent, "#ffffff", 0, 5);
+}

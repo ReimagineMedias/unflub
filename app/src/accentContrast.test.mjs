@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { systemTourKeyAccent } from "./accentContrast.ts";
+import { systemActionAccent, systemTourKeyAccent } from "./accentContrast.ts";
 
 const fromHex = (hex) => [1, 3, 5].map((index) => Number.parseInt(hex.slice(index, index + 2), 16));
 
@@ -32,3 +32,24 @@ for (const dark of [false, true]) {
     }
   });
 }
+
+const contrast = (a, b) => {
+  const [x, y] = [luminance(fromHex(a)), luminance(fromHex(b))];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+};
+
+test("System action accent is a light tint under black text in dark mode", () => {
+  for (const accent of accents) {
+    const shade = systemActionAccent(accent, true);
+    assert.ok(contrast(shade, "#000000") >= 8.5, accent + " returned " + shade);
+  }
+  // Windows' default blue no longer stops at the mid blue #0d7fd6.
+  assert.notEqual(systemActionAccent("#0078d4", true), "#0d7fd6");
+});
+
+test("System action accent keeps 5:1 under white text in light mode", () => {
+  for (const accent of accents) {
+    const shade = systemActionAccent(accent, false);
+    assert.ok(contrast(shade, "#ffffff") >= 5, accent + " returned " + shade);
+  }
+});
