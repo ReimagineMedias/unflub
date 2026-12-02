@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { readableAccent, systemTourKeyAccent } from "./accentContrast";
 import {
   answerCrashReport, appInfo, appVersion, checkForUpdates, crashReportPending, dismissMessage, getSettings, inTauri,
@@ -11,7 +11,7 @@ import { ReleaseNotes } from "./ReleaseNotes";
 import { t, type StringKey } from "./i18n";
 import { LINKS, isExternalUrl } from "./links";
 import { PillPreview } from "./PillPreview";
-import { powerState } from "./powerState";
+import { powerState, switchedOn } from "./powerState";
 import { settingsErrorKey } from "./settingsError";
 import { PrivacyPage } from "./PrivacyPage";
 import { DictionaryPage } from "./DictionaryPage";
@@ -187,6 +187,7 @@ export default function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [touring, setTouring] = useState(() => new URLSearchParams(window.location.search).get("page") === "tour");
+  const autocorrectHint = useId();
   const saveTimer = useRef<number | undefined>(undefined);
   /** What the window shows, as of the last change (state may not have rendered it yet). */
   const latest = useRef<Settings | null>(null);
@@ -414,9 +415,9 @@ export default function App() {
             <h1>{t("general.title")}</h1>
             <p className="lead">{t("general.lead")}</p>
             <div className="card">
-              <Row label={t("general.autocorrect")} hint={t(controls.paused ? "general.autocorrect.paused"
+              <Row label={t("general.autocorrect")} hintId={autocorrectHint} hint={t(controls.paused ? "general.autocorrect.paused"
                 : power === "self-paused" ? "general.autocorrect.selfPaused" : "general.autocorrect.hint")}>
-                <Switch label={t("general.autocorrect")} checked={s.enabled && !controls.paused} onChange={changeAutocorrect} />
+                <Switch label={t("general.autocorrect")} checked={switchedOn(power)} onChange={changeAutocorrect} describedBy={autocorrectHint} />
               </Row>
               {look.platform === "windows" && (
                 <ShortcutSetting key={s.pauseShortcut} binding={s.pauseShortcut}

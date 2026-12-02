@@ -99,10 +99,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .power .caret { fill: var(--accent); transition: opacity 0.2s ease-in, fill 0.28s; }
 .power[aria-checked="true"] .caret { animation: caret-blink 1.1s steps(1) infinite; }
 .power[aria-checked="false"] .caret { fill: var(--muted); opacity: 0.25; }
-/* Paused by itself: still switched on, but looks paused like the tray icon. */
-.power.self-paused { background: color-mix(in srgb, var(--muted) 16%, transparent); color: var(--muted); }
-.power.self-paused .power-knob { background: color-mix(in srgb, var(--muted) 30%, var(--surface)); color: var(--muted); filter: grayscale(1); }
-.power.self-paused .caret { fill: var(--muted); opacity: 0.25; animation: none; }
+/* Paused by itself: still switched on (a click turns it off), so only the label changes. */
+.power.self-paused .power-label { color: var(--muted); }
 @keyframes caret-blink { 50% { opacity: 0; } }
 @keyframes power-pulse { from { transform: scale(1); opacity: 0.35; } to { transform: scale(1.15); opacity: 0; } }
 
