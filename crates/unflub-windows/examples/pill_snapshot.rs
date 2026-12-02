@@ -15,10 +15,11 @@ fn main() {
 #[cfg(windows)]
 mod win {
     use std::path::PathBuf;
+    use std::time::Duration;
 
     use unflub_core::{Replacement, Source};
     use unflub_windows::overlay::{render_preview, PillPosition};
-    use unflub_windows::{Correction, PillConfig, PillStyle};
+    use unflub_windows::{Correction, HookEvent, PillConfig, PillStyle};
 
     pub fn run() {
         let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.local/pill");
@@ -44,6 +45,23 @@ mod win {
             corrected: "receive".into(),
             source: Source::Bundled,
         });
+        // With undo off (#215): Backspace only deletes, so no keycap.
+        let undo_off = Correction::from_hook_event(
+            &HookEvent::Corrected {
+                replacement: Replacement {
+                    delete: 7,
+                    insert: "receive ".into(),
+                    original: "recieve".into(),
+                    corrected: "receive".into(),
+                    source: Source::Bundled,
+                },
+                app: None,
+                took: Duration::ZERO,
+                timing: Default::default(),
+            },
+            false,
+        )
+        .expect("a fix shows the pill");
         let mut shots: Vec<(String, PillConfig, &Correction, u32)> = Vec::new();
         for style in [
             PillStyle::UnderlineCapsule,
@@ -80,6 +98,12 @@ mod win {
             "underline-capsule-undo-pending@150".into(),
             PillConfig::default(),
             &pending,
+            144,
+        ));
+        shots.push((
+            "underline-capsule-undo-off@150".into(),
+            PillConfig::default(),
+            &undo_off,
             144,
         ));
         for (name, config, correction, dpi) in shots {

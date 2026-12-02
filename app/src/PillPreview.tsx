@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { previewScript as SCRIPT, t } from "./i18n";
-import type { PillPosition, PillStyle } from "./types";
+import type { PillPosition, PillStyle, UndoMode } from "./types";
 
 interface Segment { text: string; fixed?: boolean; flash?: boolean; underline?: boolean }
 
@@ -12,12 +12,14 @@ const subscribeToMotion = (callback: () => void) => {
 const prefersReducedMotion = () => motionPreference.matches;
 const correctedSentence = SCRIPT.map(([word, fix]) => fix ? fix + word.slice(word.trimEnd().length) : word).join("");
 
-/** Plays a sentence full of real typos and corrects them with the chosen pill settings. */
-export function PillPreview({ style, position, opacity, durationMs }: {
+/** Plays a sentence full of real typos and corrects them with the chosen pill settings. With undo
+ * off, Backspace only deletes, so the capsule has no undo keycap (like the real pill). */
+export function PillPreview({ style, position, opacity, durationMs, undoMode }: {
   style: PillStyle;
   position: PillPosition;
   opacity: number;
   durationMs: number;
+  undoMode: UndoMode;
 }) {
   const reducedMotion = useSyncExternalStore(subscribeToMotion, prefersReducedMotion);
   const [segments, setSegments] = useState<Segment[]>([]);
@@ -96,7 +98,7 @@ export function PillPreview({ style, position, opacity, durationMs }: {
       <div className={`pill${pill.show ? " show" : ""}`} style={{ left: Math.max(8, pill.x), top: pill.y }}>
         <s>{pill.from}</s>
         <span>→ {pill.to}</span>
-        <kbd>{t("pillPreview.undo")}</kbd>
+        {undoMode !== "off" && <kbd>{t("pillPreview.undo")}</kbd>}
       </div>
     </div>
   );

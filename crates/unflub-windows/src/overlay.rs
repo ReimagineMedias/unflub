@@ -228,10 +228,11 @@ pub enum PillUpdate {
 impl PillUpdate {
     /// For an event from the hook, if it changes the pill. Every runner showing a pill needs
     /// the hide too, or the red "Undo?" stays on screen while typing goes on (#118).
-    pub fn for_hook_event(event: &crate::HookEvent) -> Option<Self> {
+    /// `undo`: undo is on (not `UndoMode::Off`), so a fix shows the undo hint (#215).
+    pub fn for_hook_event(event: &crate::HookEvent, undo: bool) -> Option<Self> {
         match event {
             crate::HookEvent::UndoDeclined => Some(Self::Hide),
-            _ => Correction::from_hook_event(event).map(Self::Show),
+            _ => Correction::from_hook_event(event, undo).map(Self::Show),
         }
     }
 }
@@ -248,7 +249,7 @@ pub struct Correction {
     /// past the word.
     pub trailing: usize,
     /// Backspace can undo it: the pill shows the hint. False after Enter or Tab (see
-    /// [`unflub_core::undoable_boundary`]) and for an undo.
+    /// [`unflub_core::undoable_boundary`]), for an undo, and while undo is off.
     pub undoable: bool,
 }
 
@@ -305,11 +306,16 @@ impl Correction {
         }
     }
 
-    /// From what the hook applied.
+    /// From what the hook applied. `undo`: undo is on; with it off, Backspace only deletes and
+    /// a fix shows no undo hint.
     #[cfg(windows)]
-    pub fn from_hook_event(event: &crate::HookEvent) -> Option<Self> {
+    pub fn from_hook_event(event: &crate::HookEvent, undo: bool) -> Option<Self> {
         match event {
-            crate::HookEvent::Corrected { replacement, .. } => Some(Self::fixed(replacement)),
+            crate::HookEvent::Corrected { replacement, .. } => {
+                let mut fix = Self::fixed(replacement);
+                fix.undoable &= undo;
+                Some(fix)
+            }
             crate::HookEvent::Undone { replacement, .. } => Some(Self::undone(replacement)),
             crate::HookEvent::UndoPending { replacement } => Some(Self::undo_pending(replacement)),
             _ => None,
@@ -1967,19 +1973,45 @@ mod tests {
         use crate::HookEvent;
         let r = replacement(3, "the ", "teh", "the");
         assert_eq!(
-            PillUpdate::for_hook_event(&HookEvent::UndoPending {
-                replacement: r.clone()
-            }),
+            PillUpdate::for_hook_event(
+                &HookEvent::UndoPending {
+                    replacement: r.clone()
+                },
+                true
+            ),
             Some(PillUpdate::Show(Correction::undo_pending(&r)))
         );
         assert_eq!(
-            PillUpdate::for_hook_event(&HookEvent::UndoDeclined),
+            PillUpdate::for_hook_event(&HookEvent::UndoDeclined, true),
             Some(PillUpdate::Hide)
         );
         assert_eq!(
-            PillUpdate::for_hook_event(&HookEvent::Warning("x".into())),
+            PillUpdate::for_hook_event(&HookEvent::Warning("x".into()), true),
             None
         );
+    }
+
+    /// #215: with Undo set to Off, Backspace only deletes, so the pill shows no undo hint.
+    #[cfg(windows)]
+    #[test]
+    fn no_undo_hint_when_undo_is_off() {
+        use crate::HookEvent;
+        let corrected = HookEvent::Corrected {
+            replacement: replacement(3, "the ", "teh", "the"),
+            app: None,
+            took: std::time::Duration::ZERO,
+            timing: Default::default(),
+        };
+        let Some(PillUpdate::Show(off)) = PillUpdate::for_hook_event(&corrected, false) else {
+            panic!("a fix shows the pill");
+        };
+        assert!(!off.undoable && !off.keycap());
+        assert_eq!(off.label(), "");
+        let Some(PillUpdate::Show(on)) = PillUpdate::for_hook_event(&corrected, true) else {
+            panic!("a fix shows the pill");
+        };
+        assert!(on.undoable && on.keycap());
+        assert_eq!(on.label(), "\u{232B} undo");
     }
 
     /// Review blocker B2: no undo hint after Enter or Tab, where Backspace doesn't undo.
