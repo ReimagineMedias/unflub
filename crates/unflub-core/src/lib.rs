@@ -286,7 +286,9 @@ impl PreparedConfig {
 struct Rules {
     excluded_apps: HashSet<String>,
     personal: HashSet<String>,
-    user: HashMap<String, String>,
+    /// Shortcuts by normalized trigger: the trigger as saved (trimmed, `'` apostrophes) and
+    /// its text.
+    user: HashMap<String, (String, String)>,
 }
 
 impl Rules {
@@ -301,7 +303,10 @@ impl Rules {
             user: config
                 .user_rules
                 .iter()
-                .map(|(from, to)| (normalize(from), to.clone()))
+                .map(|(from, to)| {
+                    let saved = from.trim().replace('\u{2019}', "'");
+                    (normalize(from), (saved, to.clone()))
+                })
                 .collect(),
         }
     }
@@ -337,13 +342,16 @@ fn is_personal(personal: &HashSet<String>, lower: &str) -> bool {
 }
 
 /// A shortcut's text in the case its trigger was typed (`Omw`: `On my way`). Text the user wrote
-/// with capitals, or a trigger typed in capitals (`BRB`, usually caps for the shortcut, not for
-/// the text), comes out as written.
-fn rule_text(typed: Case, to: &str) -> String {
-    if typed == Case::Upper || to.chars().any(char::is_uppercase) {
-        to.to_string()
-    } else {
-        case::apply(typed, to)
+/// with capitals comes out as written. A trigger typed in capitals (`BRB`) is caps for the
+/// shortcut, not for the text: as written, or sentence case at a sentence start.
+fn rule_text(typed: Case, to: &str, sentence_start: bool) -> String {
+    if to.chars().any(char::is_uppercase) {
+        return to.to_string();
+    }
+    match typed {
+        Case::Upper if sentence_start => case::apply(Case::Title, to),
+        Case::Upper => to.to_string(),
+        _ => case::apply(typed, to),
     }
 }
 
@@ -687,8 +695,8 @@ impl Engine {
             return None;
         }
         // A shortcut after an opening quote or bracket (`(omw`).
-        if let Some(to) = self.rules.user.get(&self.lower) {
-            return self.replacement(rule_text(case, to), tail, boundary, Source::UserRule);
+        if let Some(to) = self.rule_for(&self.word, case, cur.sentence_start) {
+            return self.replacement(to, tail, boundary, Source::UserRule);
         }
         if skip_code && matches!(case, Case::Upper | Case::Mixed) {
             self.skipped(|s| &s.code_context);
@@ -750,8 +758,23 @@ impl Engine {
         if self.learned.contains(&self.lower) {
             return None;
         }
-        let to = self.rules.user.get(&self.lower)?;
-        Some(rule_text(case::pattern(&self.word), to))
+        self.rule_for(&self.word, case::pattern(&self.word), cur.sentence_start)
+    }
+
+    /// The text of the shortcut keyed `self.lower`, typed as `typed` in `case`. While skipping
+    /// code, capitals are a constant or an acronym (`SELECT ID`, `"OK"`): a trigger shorter than
+    /// three characters fires on them only if it was saved in exactly those capitals.
+    fn rule_for(&self, typed: &str, case: Case, sentence_start: bool) -> Option<String> {
+        let (saved, to) = self.rules.user.get(&self.lower)?;
+        let unquote = |c: char| if c == '\u{2019}' { '\'' } else { c };
+        if self.config.skip_code
+            && matches!(case, Case::Upper | Case::Mixed)
+            && saved.chars().count() < 3
+            && !saved.chars().eq(typed.chars().map(unquote))
+        {
+            return None;
+        }
+        Some(rule_text(case, to, sentence_start))
     }
 
     /// A ranked fix in the case the user typed (the OS returns its fixes already cased).

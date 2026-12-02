@@ -778,6 +778,48 @@ fn shortcuts_match_the_whole_token() {
     assert_eq!(t.type_str(text), text);
 }
 
+/// #52 review: while skipping code, capitals are a constant or an acronym (`SELECT ID`), so a
+/// short shortcut fires on them only if it was saved in those capitals.
+#[test]
+fn capitals_fire_only_long_or_matching_shortcuts() {
+    let rules = || {
+        [
+            ("id", "identifier"),
+            ("omw", "on my way"),
+            ("brb", "be right back"),
+            ("TY", "thank you"),
+        ]
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .to_vec()
+    };
+    let mut t = Typist::new(Config {
+        user_rules: rules(),
+        ..config()
+    });
+    let text = "SELECT ID FROM t, \"ID\" (ID) my_id iD ";
+    assert_eq!(t.type_str(text), text);
+    assert_eq!(
+        t.type_str("id OMW BRB TY "),
+        format!("{text}identifier on my way be right back thank you ")
+    );
+    // Capitals typed at a sentence start give a sentence-case text.
+    let mut t = Typist::new(Config {
+        user_rules: rules(),
+        ..config()
+    });
+    assert_eq!(
+        t.type_str("OMW then. BRB, ok. TY "),
+        "On my way then. Be right back, ok. Thank you "
+    );
+    // Without code skipping, capitals are just how the trigger was typed.
+    let mut t = Typist::new(Config {
+        user_rules: rules(),
+        skip_code: false,
+        ..config()
+    });
+    assert_eq!(t.type_str("so ID "), "so identifier ");
+}
+
 #[test]
 fn backtick_spans_are_code() {
     let mut t = Typist::bundled();

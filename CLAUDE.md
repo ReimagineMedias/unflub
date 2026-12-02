@@ -29,7 +29,8 @@ Repo is private until v0.1, then flipped public.
   They hold no capitalised typo at a sentence start, so `TUNING.title_at_start` (#35) is measured only by the owner
   corpus: `Couls` -> `Could` is lost from 1.5 up.
 - Shortcuts (#52) match the whole whitespace-delimited token, ignoring case, before any code-skip rule except
-  backticks. A trigger must end in a word character (`is_word_char`); the editor, the import preview and the app's
+  backticks. With code skipping on, a token in capitals fires a trigger under 3 characters only if it was saved in
+  those capitals (`SELECT ID` stays). A trigger must end in a word character (`is_word_char`); the editor, the import preview and the app's
   import check refuse others, since they can never fire.
 - Engine word lists (2026-11-25): `misspellings.txt` (typo and fix, taken before ranking, never a known word: the
   place for a typo a frequent neighbour wins), `protected_words.txt` (shorthand, brands, lowercase names: never
