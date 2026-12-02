@@ -120,7 +120,8 @@ Repo is private until v0.1, then flipped public.
   (draft assets aren't downloadable), then rolls out (5% > 25% > 100%, pause, block, min_version) in
   `https://api.rmgn.net/dashboard/?product=unflub` (Cloudflare Access), never from CI. API contract:
   `D:\Code\rmgn-api\docs\unflub-contract.md`. `latest.json` is still generated (`scripts/updater-manifest.mjs`) but unused. `node scripts/bump-version.mjs <v>` keeps
-  the five version locations in sync (CI runs `--check`). macOS/Linux matrix rows exist with `"enabled": false`.
+  the version locations in sync (CI runs `--check`); the site's `SITE.version` (`site/src/data/site.ts`) follows
+  stable versions only, so a beta leaves it alone. macOS/Linux matrix rows exist with `"enabled": false`.
   The About page notes come from `release/notes/<version>.txt` when it exists (written by hand), else from commit subjects.
 - Updater signing keypair: `D:\Code\unflub\.local\updater\unflub-updater.key` and `.password` (git-ignored; never print
   or commit). Only the public key is in `tauri.conf.json`. Updater artifacts are on only with
@@ -212,9 +213,9 @@ Repo is private until v0.1, then flipped public.
   Reduced motion (owner, 2026-11-24) is the same site: pins, night fade, nav inversion and scene end states stay;
   only movement (typing, translate, scale) is gated on `no-preference`, and transitions keep 0.15s fades.
   `scroll.ts` `scrollScenes` ignores motion; a test fails if a pin or the night sits behind `no-preference`.
-- Launch plan and post drafts live in `docs/launch/` (2026-11-17). Before turning on Cloudflare Web Analytics, the
-  CSP in `site/public/_headers` must allow `https://static.cloudflareinsights.com` and the CSP test in
-  `site/tests/site.test.mjs` must accept it. The download API records `ref` values `site`, `github`, `readme`, `hn`,
+- Launch plan and post drafts live in `docs/launch/` (2026-11-17). The site's CSP lives in `site/vercel.json` (the
+  `/(.*)` headers; there is no `_headers` file) and already allows Cloudflare Web Analytics
+  (`https://static.cloudflareinsights.com`) and Turnstile; the CSP test in `site/tests/site.test.mjs` pins it. The download API records `ref` values `site`, `github`, `readme`, `hn`,
   `ph`, `reddit`, `x`, `linkedin`, `alternativeto`, `winget` (`D:\Code\rmgn-api\src\products\unflub.ts`); others count as `other`.
   Reddit: r/windows, r/productivity and r/dyslexia forbid promotion; r/Windows11 and r/rust allow weekly threads only.
   Launch captures go in git-ignored `site/.local/launch/`.
