@@ -113,12 +113,14 @@ const links = [
         daybreak linear forwards;
     }
 
-    /* Separate rule so the timeline is not folded into the shorthand. Ranges match .dusk in global.css. */
+    /* Separate rule so the timeline is not folded into the shorthand. The pill flips over a short band around the
+       middle of the ground's fade (.dusk in global.css: entry 15%-55%, exit 25%-60%), so it never lingers half way
+       between espresso and blush. */
     .site-header .night {
       animation-timeline: --story, --story;
       animation-range:
-        entry 15% entry 55%,
-        exit 25% exit 60%;
+        entry 31% entry 39%,
+        exit 38% exit 46%;
     }
   }
 
