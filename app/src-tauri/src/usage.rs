@@ -127,21 +127,28 @@ impl SettingsSnapshot {
     }
 }
 
-/// Microseconds, over the whole period.
+/// Microseconds, over the whole period. A figure with no sample is left out, never sent as
+/// zero (the contract; the API would count a zero in its histograms).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Perf {
     /// Decisions on a word-ending key that produced a fix.
-    pub decide_p99_us: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decide_p99_us: Option<u64>,
     pub decide_samples: u64,
-    pub decide_p50_us: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decide_p50_us: Option<u64>,
     /// Every decision on a word-ending key, fixed or not.
-    pub decide_all_p99_us: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decide_all_p99_us: Option<u64>,
     pub decide_all_samples: u64,
     /// The Windows spell checker's `Check` call alone.
-    pub spellcheck_p99_us: u64,
-    pub inject_p99_us: u64,
-    /// Lowest idle private MiB sampled for the tray and engine together. Zero without a sample.
-    pub idle_private_mb: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spellcheck_p99_us: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inject_p99_us: Option<u64>,
+    /// Lowest idle private MiB sampled for the tray and engine together.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle_private_mb: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -388,21 +395,21 @@ impl Hist {
         self.counts.values().sum()
     }
 
-    /// The `p`th percentile (nearest rank, rounded down to its bucket), 0 with no samples.
-    fn percentile(&self, p: f64) -> u64 {
+    /// The `p`th percentile (nearest rank, rounded down to its bucket), `None` with no samples.
+    fn percentile(&self, p: f64) -> Option<u64> {
         let total = self.count();
         if total == 0 {
-            return 0;
+            return None;
         }
         let rank = ((p * total as f64).ceil() as u64).clamp(1, total);
         let mut seen = 0;
         for (&b, &c) in &self.counts {
             seen += c;
             if seen >= rank {
-                return u64::from(bucket_floor(b).min(self.max));
+                return Some(u64::from(bucket_floor(b).min(self.max)));
             }
         }
-        u64::from(self.max)
+        Some(u64::from(self.max))
     }
 }
 
@@ -674,7 +681,7 @@ impl Usage {
             &tally,
             settings,
             version,
-            tally.idle_private_mb.unwrap_or(0),
+            tally.idle_private_mb,
             env,
             now_secs(),
         )
@@ -719,14 +726,7 @@ impl Usage {
         let now = now_secs();
         let mut tally = self.tally.lock().unwrap();
         tally.fold_pause(now);
-        let payload = build_payload(
-            &tally,
-            settings,
-            version,
-            tally.idle_private_mb.unwrap_or(0),
-            env,
-            now,
-        );
+        let payload = build_payload(&tally, settings, version, tally.idle_private_mb, env, now);
         let mut next = tally.next_period(now);
         next.pending = serde_json::to_value(&payload).ok();
         *tally = next;
@@ -818,7 +818,7 @@ fn build_payload(
     tally: &Tally,
     settings: &Settings,
     version: &str,
-    private_mb: u64,
+    private_mb: Option<u64>,
     env: &EnvFacts,
     now: u64,
 ) -> Payload {
@@ -834,14 +834,14 @@ fn build_payload(
         counters: capped(&tally.counters, (tally.paused_secs + ongoing) / 60),
         settings: SettingsSnapshot::of(settings),
         perf: Perf {
-            decide_p99_us: cap(tally.decide.percentile(0.99)),
+            decide_p99_us: tally.decide.percentile(0.99).map(cap),
             decide_samples: cap(tally.decide.count()),
-            decide_p50_us: cap(tally.decide.percentile(0.50)),
-            decide_all_p99_us: cap(tally.decide_all.percentile(0.99)),
+            decide_p50_us: tally.decide.percentile(0.50).map(cap),
+            decide_all_p99_us: tally.decide_all.percentile(0.99).map(cap),
             decide_all_samples: cap(tally.decide_all.count()),
-            spellcheck_p99_us: cap(tally.spellcheck.percentile(0.99)),
-            inject_p99_us: cap(tally.inject.percentile(0.99)),
-            idle_private_mb: cap(private_mb),
+            spellcheck_p99_us: tally.spellcheck.percentile(0.99).map(cap),
+            inject_p99_us: tally.inject.percentile(0.99).map(cap),
+            idle_private_mb: private_mb.map(cap),
         },
         health: Health {
             crashes: cap(h.crashes),
@@ -1240,6 +1240,8 @@ mod tests {
         };
         for us in [80, 90, 95, 400] {
             t.decide.record(us);
+            t.decide_all.record(us);
+            t.spellcheck.record(us / 2);
             t.inject.record(us * 4);
         }
         t
@@ -1252,7 +1254,14 @@ mod tests {
             user_rules: vec![("omw".into(), "on my way".into())],
             ..Settings::default()
         };
-        let p = build_payload(&sample_tally(), &settings, "0.1.0", 20, &env_facts(), 0);
+        let p = build_payload(
+            &sample_tally(),
+            &settings,
+            "0.1.0",
+            Some(20),
+            &env_facts(),
+            0,
+        );
         let json = serde_json::to_value(&p).unwrap();
         let mut keys = BTreeSet::new();
         paths(&json, "", &mut keys);
@@ -1289,6 +1298,48 @@ mod tests {
         assert_eq!(json["perf"]["decide_p50_us"], 88, "90 us in its ~6% bucket");
         assert_eq!(json["perf"]["idle_private_mb"], 20);
         assert_eq!(json["health"]["hook_reinstalls_resume"], 1);
+    }
+
+    /// A timing or memory figure that was never measured is left out, never sent as zero: the
+    /// API would store it in its histograms (#227).
+    #[test]
+    fn unmeasured_timings_and_memory_are_left_out() {
+        let p = build_payload(
+            &Tally::default(),
+            &Settings::default(),
+            "0.1.0",
+            None,
+            &env_facts(),
+            0,
+        );
+        let json = serde_json::to_value(&p).unwrap();
+        let perf = json["perf"].as_object().unwrap();
+        let keys: BTreeSet<&str> = perf.keys().map(String::as_str).collect();
+        assert_eq!(
+            keys,
+            BTreeSet::from(["decide_samples", "decide_all_samples"])
+        );
+        assert_eq!(json["perf"]["decide_samples"], 0);
+        assert_eq!(json["perf"]["decide_all_samples"], 0);
+
+        // Each figure goes out as soon as it has a sample of its own.
+        let mut t = Tally::default();
+        t.spellcheck.record(40);
+        let p = build_payload(&t, &Settings::default(), "0.1.0", Some(0), &env_facts(), 0);
+        let json = serde_json::to_value(&p).unwrap();
+        assert_eq!(json["perf"]["spellcheck_p99_us"], 40);
+        assert_eq!(
+            json["perf"]["idle_private_mb"], 0,
+            "a measured zero is sent"
+        );
+        for absent in [
+            "decide_p99_us",
+            "decide_p50_us",
+            "decide_all_p99_us",
+            "inject_p99_us",
+        ] {
+            assert!(json["perf"].get(absent).is_none(), "{absent}");
+        }
     }
 
     #[test]
@@ -1370,7 +1421,7 @@ mod tests {
                 &Tally::default(),
                 &settings,
                 "0.1.0",
-                20,
+                Some(20),
                 f,
                 0,
             ))
@@ -1506,7 +1557,14 @@ mod tests {
             tour: TourState::NotStarted,
             ..env_facts()
         };
-        let p = build_payload(&t, &settings, "100.200.300-beta.1000", u64::MAX, &env, 0);
+        let p = build_payload(
+            &t,
+            &settings,
+            "100.200.300-beta.1000",
+            Some(u64::MAX),
+            &env,
+            0,
+        );
         let json = serde_json::to_value(&p).unwrap();
         // Capped as the API expects.
         assert_eq!(json["counters"]["corrections"], MAX_COUNT);
@@ -1520,15 +1578,15 @@ mod tests {
     #[test]
     fn percentiles_by_nearest_rank_within_a_bucket() {
         let mut h = Hist::default();
-        assert_eq!(h.percentile(0.99), 0);
+        assert_eq!(h.percentile(0.99), None);
         h.record(5);
-        assert_eq!(h.percentile(0.99), 5);
+        assert_eq!(h.percentile(0.99), Some(5));
         let mut h = Hist::default();
         for us in 1..=100 {
             h.record(us);
         }
-        assert_eq!(h.percentile(0.99), 96, "99 in the 96-99 bucket");
-        assert_eq!(h.percentile(0.50), 50, "exact below 64");
+        assert_eq!(h.percentile(0.99), Some(96), "99 in the 96-99 bucket");
+        assert_eq!(h.percentile(0.50), Some(50), "exact below 64");
         assert_eq!(h.count(), 100);
         // Buckets: monotonic, each floor at or below its values, within ~6%.
         let mut last = 0;
@@ -1554,8 +1612,8 @@ mod tests {
             h.record(80);
         }
         assert_eq!(h.count(), 11_000);
-        assert_eq!(h.percentile(0.99), 80);
-        assert!(h.percentile(0.995) >= 4_700);
+        assert_eq!(h.percentile(0.99), Some(80));
+        assert!(h.percentile(0.995) >= Some(4_700));
     }
 
     #[test]
@@ -1636,7 +1694,7 @@ mod tests {
             &usage.tally.lock().unwrap(),
             &Settings::default(),
             "0.1.0",
-            0,
+            None,
             &env_facts(),
             now_secs(),
         );
@@ -1660,9 +1718,9 @@ mod tests {
         );
         assert_eq!(
             (p.perf.decide_all_samples, p.perf.decide_all_p99_us),
-            (3, 62)
+            (3, Some(62))
         );
-        assert_eq!(p.perf.spellcheck_p99_us, 40);
+        assert_eq!(p.perf.spellcheck_p99_us, Some(40));
         assert_eq!(
             (p.features.settings_opens, p.features.theme_changes),
             (1, 1)
@@ -1690,7 +1748,7 @@ mod tests {
             &t,
             &Settings::default(),
             "0.1.0",
-            0,
+            None,
             &env_facts(),
             now_secs(),
         );
@@ -1705,7 +1763,7 @@ mod tests {
             &t,
             &Settings::default(),
             "0.1.0",
-            0,
+            None,
             &env_facts(),
             since + 120,
         );
@@ -1733,20 +1791,20 @@ mod tests {
         let env = env_facts();
         assert_eq!(
             usage.payload(&settings, "0.1.0", &env).perf.idle_private_mb,
-            0
+            None
         );
         for sample in [30, 24, 29] {
             usage.record_idle_memory(sample);
         }
         assert_eq!(
             usage.payload(&settings, "0.1.0", &env).perf.idle_private_mb,
-            24
+            Some(24)
         );
         usage.close_period(&settings, "0.1.0", &env);
         assert_eq!(usage.pending().unwrap()["perf"]["idle_private_mb"], 24);
         assert_eq!(
             usage.payload(&settings, "0.1.0", &env).perf.idle_private_mb,
-            0
+            None
         );
         let _ = std::fs::remove_dir_all(dir);
     }
