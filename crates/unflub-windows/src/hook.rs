@@ -36,21 +36,21 @@ use std::cell::{Cell, RefCell};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use unflub_core::{Action, Adjacency, Context, Key, Replacement, WordEnds};
-use windows::core::w;
+use windows::core::{s, w};
 use windows::Win32::Foundation::{HANDLE, HMODULE, HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Power::{
     RegisterSuspendResumeNotification, UnregisterSuspendResumeNotification, HPOWERNOTIFY,
 };
 use windows::Win32::System::RemoteDesktop::{
     WTSRegisterSessionNotification, WTSUnRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION,
 };
-use windows::Win32::System::SystemInformation::GetTickCount;
+use windows::Win32::System::SystemInformation::{GetTickCount, OSVERSIONINFOW};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -79,7 +79,7 @@ use crate::policy::{
 };
 use crate::pump::{PumpAck, PumpHealth, PumpProbe};
 use crate::stats::{LatencyHistogram, MinuteMarks, UsageCounters};
-use crate::translate::{KeyTranslator, Modifiers, RawKey, Translated, Typed};
+use crate::translate::{dead_key_lookup_safe, KeyTranslator, Modifiers, RawKey, Translated, Typed};
 use crate::Corrector;
 
 /// `ToUnicodeEx` flag: don't change keyboard state (Windows 10 1607+). Without it, translating
@@ -610,7 +610,7 @@ fn run(
     };
     let mut state = State {
         corrector,
-        translator: KeyTranslator::new(),
+        translator: KeyTranslator::new(dead_key_lookup_safe(windows_build())),
         rank_layout: None,
         focus,
         probe,
@@ -1389,6 +1389,28 @@ fn read_keyboard() -> (Modifiers, [u8; 256]) {
     (mods, state)
 }
 
+/// The Windows build number, read once per process. `None` if ntdll won't say.
+fn windows_build() -> Option<u32> {
+    static BUILD: OnceLock<Option<u32>> = OnceLock::new();
+    *BUILD.get_or_init(|| {
+        // RtlGetVersion, not GetVersionEx: that one reports Windows 8 to programs without a
+        // compatibility manifest.
+        type RtlGetVersion = unsafe extern "system" fn(*mut OSVERSIONINFOW) -> i32;
+        // SAFETY: ntdll is loaded in every process; RtlGetVersion has this signature and fills
+        // a structure whose size field is set.
+        unsafe {
+            let ntdll = GetModuleHandleW(w!("ntdll.dll")).ok()?;
+            let proc = GetProcAddress(ntdll, s!("RtlGetVersion"))?;
+            let rtl_get_version: RtlGetVersion = std::mem::transmute(proc);
+            let mut info = OSVERSIONINFOW {
+                dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOW>() as u32,
+                ..Default::default()
+            };
+            (rtl_get_version(&mut info) == 0).then_some(info.dwBuildNumber)
+        }
+    })
+}
+
 /// What `vk` types in `layout`, without touching the dead-key state.
 fn to_unicode(vk: u16, scan: u16, key_state: &[u8; 256], layout: HKL) -> Typed {
     let mut buf = [0u16; 8];
@@ -2150,6 +2172,20 @@ impl State {
             "UI Automation worker stopped; every field except classic edits now counts as secure"
                 .into(),
         ));
+    }
+}
+
+#[cfg(test)]
+mod build_tests {
+    use super::*;
+
+    /// The gate for dead-key lookups (#68) reads a real build: this machine and CI runners are
+    /// all past Windows 10 1607.
+    #[test]
+    fn windows_build_is_read() {
+        let build = windows_build();
+        assert!(build.is_some_and(|b| b >= 14393), "{build:?}");
+        assert_eq!(windows_build(), build);
     }
 }
 

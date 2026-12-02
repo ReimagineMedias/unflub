@@ -105,7 +105,8 @@ COM multithreaded apartment:
   accents. The engine gets those characters, so contractions and quoted words on
   US-International are checked (#68). The key that completes a dead key is never swallowed (the
   app composes it), so a fix it would trigger (`"teh"` then Space) is skipped. Pairs neither can
-  settle reset the word instead of guessing.
+  settle reset the word instead of guessing, as does any key after a dead key on builds before
+  14393 (Windows 10 1607), where the lookup would clear the accent.
 - **Injection.** One `SendInput` per action, on the injector thread: for a fix, the boundary
   key first (it replaces a suggestion that inline autocomplete selected after the word, as in
   Excel or the address bar), then backspaces over the word and that boundary, then the text;
