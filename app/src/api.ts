@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { ExternalUrl } from "./links";
-import { wordKey } from "./dictionary";
+import { rulesFit, wordKey } from "./dictionary";
 import { planImport, type Additions } from "./dictionaryImport";
 import {
   defaultSettings, type AppInfo, type CrashAnswer, type PauseControls, type RemoteMessage, type Settings, type StatsView,
@@ -32,6 +32,8 @@ export async function getSettings(): Promise<Settings> {
 export async function setSettings(settings: Partial<Settings>, removed: string[] = []): Promise<Settings> {
   if (inTauri) return invoke<Settings>("set_settings", { settings, removed });
   const { wordSources: _ignored, ...patch } = structuredClone(settings);
+  // Like settings.rs, so the preview shows a refused save (and the window's reload) too.
+  if (patch.userRules && !rulesFit(patch.userRules)) throw new Error("Invalid value or limit exceeded for userRules.");
   const next: Settings = { ...mock, ...patch };
   if (patch.personalWords) {
     // Mirrors the app: kept words keep their source, new ones are added by you.
