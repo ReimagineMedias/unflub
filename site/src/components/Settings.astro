@@ -1,43 +1,69 @@
 ---
 /**
- * The real settings window (desktop-app/app/src), rebuilt as static HTML with the app's own theme tokens.
- * A small script makes the nav, themes, switches and pill styles respond.
+ * The real settings window (app/src), rebuilt as static HTML with the app's own theme tokens. Every label and hint
+ * comes from the app's strings (app/src/i18n/en.ts) at build time, and the values shown are the app's defaults.
+ * A small script makes the nav, themes, switches, sliders and pill styles respond.
  */
 import Window from "./Window.astro";
 import DemoToggle from "./DemoToggle.astro";
 import Mark from "./Mark.astro";
 import Pill from "./Pill.astro";
+import { SITE } from "../data/site";
+import { t, type StringKey } from "../data/app-strings";
 
-const pages = [
-  { id: "general", label: "General", icon: "M4 6h12M4 10h12M4 14h7" },
-  { id: "correction", label: "Correction", icon: "M5 10.5l3 3 7-8" },
-  { id: "appearance", label: "Appearance", icon: "M10 3a7 7 0 1 0 0 14c1 0 1.5-.8 1.2-1.7-.4-1 .3-2 1.3-2H15a3 3 0 0 0 2-3A7 7 0 0 0 10 3Z" },
-  { id: "apps", label: "Apps", icon: "M4 4h5v5H4zM11 4h5v5h-5zM4 11h5v5H4zM11 11h5v5h-5z" },
-  { id: "dictionary", label: "Dictionary", icon: "M5 4h8a2 2 0 0 1 2 2v10H7a2 2 0 0 1-2-2V4Zm0 10a2 2 0 0 1 2-2h8" },
-  { id: "stats", label: "Stats", icon: "M4 16v-5M10 16V4M16 16V8" },
-  { id: "about", label: "About", icon: "M10 9v5M10 6.5v.01M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z" },
+const pages: { id: string; label: StringKey; icon: string }[] = [
+  { id: "general", label: "nav.general", icon: "M4 6h12M4 10h12M4 14h7" },
+  { id: "correction", label: "nav.correction", icon: "M5 10.5l3 3 7-8" },
+  { id: "appearance", label: "nav.appearance", icon: "M10 3a7 7 0 1 0 0 14c1 0 1.5-.8 1.2-1.7-.4-1 .3-2 1.3-2H15a3 3 0 0 0 2-3A7 7 0 0 0 10 3Z" },
+  { id: "apps", label: "nav.apps", icon: "M4 4h5v5H4zM11 4h5v5h-5zM4 11h5v5H4zM11 11h5v5h-5z" },
+  { id: "dictionary", label: "nav.dictionary", icon: "M5 4h8a2 2 0 0 1 2 2v10H7a2 2 0 0 1-2-2V4Zm0 10a2 2 0 0 1 2-2h8" },
+  { id: "stats", label: "nav.stats", icon: "M4 16v-5M10 16V4M16 16V8" },
+  { id: "privacy", label: "nav.privacy", icon: "M10 2.5l6 2.4v4.6c0 4-2.6 7-6 8.5-3.4-1.5-6-4.5-6-8.5V4.9zM7.3 10.2l2 2 3.7-4" },
+  { id: "about", label: "nav.about", icon: "M10 9v5M10 6.5v.01M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z" },
 ];
 const start = "appearance";
 
-const themes = [
-  { id: "unflub", name: "unflub", note: "default", swatch: ["#2D1916", "#79453A", "#B06A5C"], bg: "#F2E6E3" },
-  { id: "paper", name: "Paper", note: "rmgn", swatch: ["#292827", "#4e4843", "#a77a55"], bg: "#e7e2da" },
-  { id: "ink", name: "Quiet ink", note: "dark", swatch: ["#ededef", "#8a8f98", "#c69c72"], bg: "#121214" },
-  { id: "system", name: "System", note: "os accent", swatch: ["#005fb8", "#1b1b1b", "#ffffff"], bg: "linear-gradient(135deg,#dfe7f2,#ece6f0)" },
+const themes: { id: string; name: StringKey; note: StringKey; swatch: string[]; bg: string }[] = [
+  { id: "unflub", name: "appearance.theme.unflub", note: "appearance.theme.unflub.note", swatch: ["#2D1916", "#79453A", "#B06A5C"], bg: "#F2E6E3" },
+  { id: "paper", name: "appearance.theme.paper", note: "appearance.theme.paper.note", swatch: ["#292827", "#4e4843", "#a77a55"], bg: "#e7e2da" },
+  { id: "ink", name: "appearance.theme.ink", note: "appearance.theme.ink.note", swatch: ["#ededef", "#8a8f98", "#c69c72"], bg: "#121214" },
+  { id: "system", name: "appearance.theme.system", note: "appearance.theme.system.note", swatch: ["#005fb8", "#1b1b1b", "#ffffff"], bg: "linear-gradient(135deg,#dfe7f2,#ece6f0)" },
 ];
 
-const pillStyles = [
-  { value: "underline-capsule", label: "Underline + capsule" },
-  { value: "capsule", label: "Capsule" },
-  { value: "underline", label: "Underline" },
-  { value: "off", label: "Nothing" },
+const pillStyles: { value: string; label: StringKey }[] = [
+  { value: "underline-capsule", label: "appearance.show.underlineCapsule" },
+  { value: "capsule", label: "appearance.show.capsule" },
+  { value: "underline", label: "appearance.show.underline" },
+  { value: "off", label: "appearance.show.off" },
 ];
 
-const engines = [
-  { value: "both", label: "Windows + unflub", hint: "Windows spots the typo, unflub's own ranking picks the fix. Fewest wrong fixes." },
-  { value: "system-only", label: "Windows only", hint: "Only words Windows underlines in red get fixed." },
-  { value: "bundled-only", label: "unflub only", hint: "unflub's built-in dictionary only. Works the same on every computer." },
-  { value: "aggressive", label: "Aggressive", hint: "Fixes anything either engine flags, like a phone. More fixes, more surprises." },
+/** The three modes on the main row, as in App.tsx's MAIN_MODES; the single-engine ones live under Advanced. */
+const engines: { value: string; label: StringKey; hint: StringKey; tip: StringKey }[] = [
+  { value: "both", label: "correction.engine.careful", hint: "correction.engine.careful.hint", tip: "correction.engine.careful.tip" },
+  { value: "balanced", label: "correction.engine.balanced", hint: "correction.engine.balanced.hint", tip: "correction.engine.balanced.tip" },
+  { value: "aggressive", label: "correction.engine.phone", hint: "correction.engine.phone.hint", tip: "correction.engine.phone.tip" },
+];
+const singleEngine: { label: StringKey; tip: StringKey }[] = [
+  { label: "correction.single.off", tip: "correction.single.off.tip" },
+  { label: "correction.single.system", tip: "correction.single.system.tip" },
+  { label: "correction.single.bundled", tip: "correction.single.bundled.tip" },
+];
+const undoModes: { label: StringKey; tip: StringKey }[] = [
+  { label: "correction.undo.twice", tip: "correction.undo.twice.tip" },
+  { label: "correction.undo.once", tip: "correction.undo.once.tip" },
+  { label: "correction.undo.off", tip: "correction.undo.off.tip" },
+];
+/** Never, then 1 to 5 undos; the app's default is 2. */
+const learn = [t("correction.learn.never"), ...[1, 2, 3, 4, 5].map((n) => t(n === 1 ? "correction.learn.one" : "correction.learn.many", { n }))];
+
+/** What a usage report holds, one line per group, as in PrivacyPage.tsx. */
+const sent: [StringKey, StringKey][] = [
+  ["privacy.sent.health", "privacy.sent.health.text"],
+  ["privacy.sent.fixes", "privacy.sent.fixes.text"],
+  ["privacy.sent.apps", "privacy.sent.apps.text"],
+  ["privacy.sent.env", "privacy.sent.env.text"],
+  ["privacy.sent.features", "privacy.sent.features.text"],
+  ["privacy.sent.updates", "privacy.sent.updates.text"],
 ];
 
 const words = ["RMGN", "Ines", "Kubernetes", "poutine", "Saoirse"];
@@ -46,12 +72,13 @@ const rules: [string, string][] = [
   ["brb", "be right back"],
   ["tyvm", "thank you very much"],
 ];
-const mostCorrected: [string, string, number][] = [
+const mostFixed: [string, string, number][] = [
   ["teh", "the", 31],
   ["recieve", "receive", 12],
   ["definately", "definitely", 9],
   ["thier", "their", 7],
 ];
+/** Part of the app's default list (DEFAULT_EXCLUDED_APPS in app/src-tauri/src/settings.rs). */
 const apps = ["windowsterminal.exe", "powershell.exe", "cmd.exe", "wsl.exe", "keepassxc.exe", "1password.exe", "bitwarden.exe"];
 ---
 
@@ -76,106 +103,179 @@ const apps = ["windowsterminal.exe", "powershell.exe", "cmd.exe", "wsl.exe", "ke
                 <svg viewBox="0 0 20 20" aria-hidden="true">
                   <path d={p.icon} />
                 </svg>
-                {p.label}
+                {t(p.label)}
               </button>
             ))
           }
           <span class="app-spacer"></span>
-          <div class="app-status"><span class="dot"></span>Fixing typos</div>
+          <div class="app-status"><span class="dot"></span>{t("status.on")}</div>
         </nav>
 
         <div class="app-main">
           <div class="app-page" data-panel="general" hidden>
-            <h3 class="app-h">General</h3>
-            <p class="app-lead">unflub lives in your tray and fixes words the moment you finish them, in any app.</p>
+            <h3 class="app-h">{t("general.title")}</h3>
+            <p class="app-lead">{t("general.lead")}</p>
             <div class="card">
               <div class="row">
-                <div class="label"><span>Autocorrect</span><small>Also in the tray menu. While paused, unflub doesn't read your keys at all.</small></div>
-                <button type="button" class="switch" role="switch" aria-checked="true" aria-label="Autocorrect"></button>
+                <div class="label"><span>{t("general.autocorrect")}</span><small>{t("general.autocorrect.hint")}</small></div>
+                <button type="button" class="switch" role="switch" aria-checked="true" aria-label={t("general.autocorrect")}></button>
+              </div>
+              <div class="row stack">
+                <div class="label"><span>{t("general.shortcut")}</span><small>{t("general.shortcut.hint")}</small></div>
+                <div class="add">
+                  <input
+                    type="text"
+                    placeholder={t("general.shortcut.off")}
+                    aria-label={`${t("general.shortcut")} (demo)`}
+                    maxlength="32"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button type="button" class="app-btn">{t("general.shortcut.save")}</button>
+                </div>
               </div>
               <div class="row">
-                <div class="label"><span>Start at login</span><small>Starts quietly in the tray.</small></div>
-                <button type="button" class="switch" role="switch" aria-checked="true" aria-label="Start at login"></button>
+                <div class="label"><span>{t("general.login")}</span><small>{t("general.login.hint")}</small></div>
+                <button type="button" class="switch" role="switch" aria-checked="true" aria-label={t("general.login")}></button>
               </div>
             </div>
           </div>
 
           <div class="app-page" data-panel="correction" hidden>
-            <h3 class="app-h">Correction</h3>
-            <p class="app-lead">Decide who spots a typo and how sure unflub must be before it changes a word.</p>
+            <h3 class="app-h">{t("correction.title")}</h3>
+            <p class="app-lead">{t("correction.lead")}</p>
             <div class="card">
               <div class="row stack">
-                <div class="label"><span>Engine</span><small data-engine-hint>{engines[0]?.hint}</small></div>
-                <div class="seg" role="group" aria-label="Engine" data-engine>
+                <div class="label"><span>{t("correction.engine")}</span><small data-engine-hint>{t("correction.engine.careful.hint")}</small></div>
+                <div class="seg" role="group" aria-label={t("correction.engine")} data-engine>
                   {
                     engines.map((e, i) => (
-                      <button type="button" aria-pressed={i === 0 ? "true" : "false"} data-value={e.value} data-hint={e.hint}>
-                        {e.label}
+                      <button type="button" aria-pressed={i === 0 ? "true" : "false"} data-value={e.value} data-hint={t(e.hint)} title={t(e.tip)}>
+                        {t(e.label)}
                       </button>
                     ))
                   }
                 </div>
               </div>
               <div class="row">
-                <div class="label"><span>Confidence</span><small>Cautious leaves ambiguous words alone. Eager fixes more.</small></div>
+                <div class="label"><span>{t("correction.confidence")}</span><small>{t("correction.confidence.hint")}</small></div>
                 <div class="slider">
-                  <input id="demo-confidence" type="range" min="0" max="1" step="0.05" value="0.6" aria-label="Confidence" data-confidence />
-                  <output for="demo-confidence">balanced</output>
+                  <input
+                    id="demo-confidence"
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value="0.6"
+                    aria-label={t("correction.confidence")}
+                    data-format="confidence"
+                    data-eager={t("correction.confidence.eager")}
+                    data-balanced={t("correction.confidence.balanced")}
+                    data-cautious={t("correction.confidence.cautious")}
+                  />
+                  <output for="demo-confidence">{t("correction.confidence.balanced")}</output>
                 </div>
               </div>
               <div class="row">
-                <div class="label"><span>Leave code alone</span><small>Skips camelCase, snake_case, paths, links and anything in `backticks`.</small></div>
-                <button type="button" class="switch" role="switch" aria-checked="true" aria-label="Leave code alone"></button>
+                <div class="label"><span>{t("correction.minLen")}</span><small>{t("correction.minLen.hint")}</small></div>
+                <div class="slider">
+                  <input
+                    id="demo-min-len"
+                    type="range"
+                    min="1"
+                    max="6"
+                    step="1"
+                    value="2"
+                    aria-label={t("correction.minLen.label")}
+                    data-format="letters"
+                    data-one={t("correction.minLen.one")}
+                    data-many={t("correction.minLen.many")}
+                  />
+                  <output for="demo-min-len">{t("correction.minLen.many", { n: 2 })}</output>
+                </div>
+              </div>
+              <div class="row">
+                <div class="label"><span>{t("correction.code")}</span><small>{t("correction.code.hint")}</small></div>
+                <button type="button" class="switch" role="switch" aria-checked="true" aria-label={t("correction.code")}></button>
               </div>
               <div class="row stack">
-                <div class="label"><span>Undo a fix</span><small>Right after a fix. The undo window under Appearance sets how long you have.</small></div>
-                <div class="seg" role="group" aria-label="Undo a fix" data-undo-mode>
-                  <button type="button" aria-pressed="true">Backspace twice</button>
-                  <button type="button" aria-pressed="false">Backspace once</button>
-                  <button type="button" aria-pressed="false">Off</button>
+                <div class="label"><span>{t("correction.undo")}</span><small>{t("correction.undo.hint")}</small></div>
+                <div class="seg" role="group" aria-label={t("correction.undo")}>
+                  {
+                    undoModes.map((m, i) => (
+                      <button type="button" aria-pressed={i === 0 ? "true" : "false"} title={t(m.tip)}>
+                        {t(m.label)}
+                      </button>
+                    ))
+                  }
                 </div>
               </div>
               <div class="row stack">
-                <div class="label"><span>Stop fixing a word after it's undone</span><small>Counted per typo. The word then goes to your dictionary.</small></div>
-                <div class="seg" role="group" aria-label="Stop fixing a word after it's undone" data-learn>
-                  {["Never", "1 time", "2 times", "3 times", "4 times", "5 times"].map((l, i) => (
-                    <button type="button" aria-pressed={i === 2 ? "true" : "false"}>{l}</button>
-                  ))}
+                <div class="label"><span>{t("correction.learn")}</span><small>{t("correction.learn.hint")}</small></div>
+                <div class="seg" role="group" aria-label={t("correction.learn")}>
+                  {learn.map((l, i) => <button type="button" aria-pressed={i === 2 ? "true" : "false"}>{l}</button>)}
                 </div>
               </div>
             </div>
+            <details class="exact">
+              <summary>{t("correction.advanced")}</summary>
+              <div class="card">
+                <div class="row stack">
+                  <div class="label"><span>{t("correction.single")}</span><small>{t("correction.single.hint")}</small></div>
+                  <div class="seg" role="group" aria-label={t("correction.single")}>
+                    {
+                      singleEngine.map((m, i) => (
+                        <button type="button" aria-pressed={i === 0 ? "true" : "false"} title={t(m.tip)}>
+                          {t(m.label)}
+                        </button>
+                      ))
+                    }
+                  </div>
+                </div>
+              </div>
+            </details>
           </div>
 
           <div class="app-page" data-panel="appearance">
-            <h3 class="app-h">Appearance</h3>
-            <p class="app-lead">How unflub looks, and how it tells you it fixed something.</p>
-            <div class="app-title">Theme</div>
-            <div class="themes" role="group" aria-label="Theme">
+            <h3 class="app-h">{t("appearance.title")}</h3>
+            <p class="app-lead">{t("appearance.lead")}</p>
+            <div class="app-title">{t("appearance.theme")}</div>
+            <div class="themes" role="group" aria-label={t("appearance.theme")}>
               {
-                themes.map((t) => (
-                  <button type="button" class="theme-card" aria-pressed={t.id === "unflub" ? "true" : "false"} data-theme-pick={t.id}>
-                    <span class="swatch" style={`background:${t.bg}`}>
-                      {t.swatch.map((c) => (
+                themes.map((th) => (
+                  <button type="button" class="theme-card" aria-pressed={th.id === "unflub" ? "true" : "false"} data-theme-pick={th.id}>
+                    <span class="swatch" style={`background:${th.bg}`}>
+                      {th.swatch.map((c) => (
                         <i style={`background:${c}`} />
                       ))}
                     </span>
                     <span class="name">
-                      {t.name}
-                      <small>{t.note}</small>
+                      {t(th.name)}
+                      <small>{t(th.note)}</small>
                     </span>
                   </button>
                 ))
               }
             </div>
-            <div class="app-title">After a fix</div>
+            <div class="card gap">
+              <div class="row">
+                <div class="label"><span>{t("appearance.mode")}</span></div>
+                <div class="seg" role="group" aria-label={t("appearance.mode")} data-mode-pick>
+                  <button type="button" aria-pressed="true" data-value="auto">{t("appearance.mode.auto")}</button>
+                  <button type="button" aria-pressed="false" data-value="light">{t("appearance.mode.light")}</button>
+                  <button type="button" aria-pressed="false" data-value="dark">{t("appearance.mode.dark")}</button>
+                </div>
+              </div>
+            </div>
+            <div class="app-title">{t("appearance.afterFix")}</div>
             <div class="card">
               <div class="row stack">
-                <div class="label"><span>Show</span><small>The capsule never takes focus, and clicks pass through it.</small></div>
-                <div class="seg" role="group" aria-label="Show after a fix" data-pill-style>
+                <div class="label"><span>{t("appearance.show")}</span><small>{t("appearance.show.hint")}</small></div>
+                <div class="seg" role="group" aria-label={t("appearance.show.label")} data-pill-style>
                   {
                     pillStyles.map((p, i) => (
                       <button type="button" aria-pressed={i === 0 ? "true" : "false"} data-value={p.value}>
-                        {p.label}
+                        {t(p.label)}
                       </button>
                     ))
                   }
@@ -188,41 +288,71 @@ const apps = ["windowsterminal.exe", "powershell.exe", "cmd.exe", "wsl.exe", "ke
                 </div>
               </div>
               <div class="row">
-                <div class="label"><span>Light or dark</span></div>
-                <div class="seg" role="group" aria-label="Light or dark" data-mode-pick>
-                  <button type="button" aria-pressed="true" data-value="auto">Match system</button>
-                  <button type="button" aria-pressed="false" data-value="light">Light</button>
-                  <button type="button" aria-pressed="false" data-value="dark">Dark</button>
+                <div class="label"><span>{t("appearance.position")}</span></div>
+                <div class="seg" role="group" aria-label={t("appearance.position")}>
+                  <button type="button" aria-pressed="true">{t("appearance.position.above")}</button>
+                  <button type="button" aria-pressed="false">{t("appearance.position.below")}</button>
+                </div>
+              </div>
+              <div class="row">
+                <div class="label"><span>{t("appearance.opacity")}</span></div>
+                <div class="slider">
+                  <input id="demo-opacity" type="range" min="0.3" max="1" step="0.02" value="0.92" aria-label={t("appearance.opacity")} data-format="percent" />
+                  <output for="demo-opacity">92%</output>
+                </div>
+              </div>
+              <div class="row">
+                <div class="label"><span>{t("appearance.duration")}</span><small>{t("appearance.duration.hint")}</small></div>
+                <div class="slider">
+                  <input
+                    id="demo-duration"
+                    type="range"
+                    min="300"
+                    max="5000"
+                    step="100"
+                    value="1100"
+                    aria-label={t("appearance.duration")}
+                    data-format="seconds"
+                    data-unit={t("appearance.duration.value")}
+                  />
+                  <output for="demo-duration">{t("appearance.duration.value", { s: "1.1" })}</output>
                 </div>
               </div>
             </div>
           </div>
 
           <div class="app-page" data-panel="apps" hidden>
-            <h3 class="app-h">Apps</h3>
-            <p class="app-lead">unflub stays off in these apps. It also skips the password fields Windows can see.</p>
+            <h3 class="app-h">{t("apps.title")}</h3>
+            <p class="app-lead">{t("apps.lead")}</p>
             <div class="card">
               <div class="row stack">
-                <div class="label"><span>Never fix in</span><small>The program's file name, like code.exe or windowsterminal.exe.</small></div>
+                <div class="label"><span>{t("apps.never")}</span><small>{t("apps.never.hint")}</small></div>
                 <div class="chips">{apps.map((a) => <span class="chip">{a}</span>)}</div>
               </div>
             </div>
           </div>
 
           <div class="app-page" data-panel="dictionary" hidden>
-            <h3 class="app-h">Dictionary</h3>
-            <p class="app-lead">Words unflub should leave alone, and shortcuts it should expand.</p>
+            <h3 class="app-h">{t("dictionary.title")}</h3>
+            <p class="app-lead">{t("dictionary.lead")}</p>
             <div class="card">
               <div class="row stack">
-                <div class="label"><span>Your words</span><small>Names, slang, product names. Words you undo land here too.</small></div>
+                <div class="label"><span>{t("dictionary.words")}</span><small>{t("dictionary.words.hint")}</small></div>
                 <div class="chips" data-words>{words.map((w) => <span class="chip">{w}</span>)}</div>
                 <form class="add" data-add-word>
-                  <input type="text" placeholder="Add a word" aria-label="Add a word (demo)" maxlength="32" autocomplete="off" spellcheck="false" />
-                  <button type="submit" class="app-btn">Add</button>
+                  <input
+                    type="text"
+                    placeholder={t("dictionary.words.placeholder")}
+                    aria-label={`${t("dictionary.words.placeholder")} (demo)`}
+                    maxlength="32"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button type="submit" class="app-btn">{t("common.add")}</button>
                 </form>
               </div>
               <div class="row stack">
-                <div class="label"><span>Shortcuts</span><small>Typed exactly, then replaced when you finish the word.</small></div>
+                <div class="label"><span>{t("dictionary.shortcuts")}</span><small>{t("dictionary.shortcuts.hint")}</small></div>
                 <div class="rules">
                   {
                     rules.map(([from, to]) => (
@@ -239,42 +369,95 @@ const apps = ["windowsterminal.exe", "powershell.exe", "cmd.exe", "wsl.exe", "ke
           </div>
 
           <div class="app-page" data-panel="stats" hidden>
-            <h3 class="app-h">Stats</h3>
-            <p class="app-lead">Counted on this computer. This page is never sent anywhere.</p>
+            <h3 class="app-h">{t("stats.title")}</h3>
+            <p class="app-lead">{t("stats.lead")}</p>
             <div class="tally">
-              <div class="card tile"><b>214</b><small>corrections this week</small></div>
-              <div class="card tile"><b>1,180</b><small>keystrokes saved</small></div>
+              <div class="card tile"><small>{t("stats.week")}</small><b>214</b><small>{t("stats.fixes.many")}</small></div>
+              <div class="card tile"><small>{t("stats.saved")}</small><b>1,180</b><small>{t("stats.saved.hint")}</small></div>
             </div>
+            <div class="app-title">{t("stats.top")}</div>
             <div class="card">
               <div class="row stack">
-                <div class="label"><span>Most corrected</span><small>The words your fingers trip on most.</small></div>
                 <div class="rules">
                   {
-                    mostCorrected.map(([from, to, n]) => (
+                    mostFixed.map(([from, to, n]) => (
                       <div class="rule counted">
                         <span class="in mono">{from}</span>
                         <span class="arrow" aria-hidden="true">→</span>
                         <span class="in">{to}</span>
-                        <span class="count">{n}</span>
+                        <span class="count">{t("stats.top.count", { n })}</span>
                       </div>
                     ))
                   }
                 </div>
               </div>
+              <div class="row">
+                <div class="label"><span>{t("stats.keepWords")}</span><small>{t("stats.keepWords.hint")}</small></div>
+                <button type="button" class="switch" role="switch" aria-checked="true" aria-label={t("stats.keepWords")}></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="app-page" data-panel="privacy" hidden>
+            <h3 class="app-h">{t("privacy.title")}</h3>
+            <p class="app-lead">{t("privacy.lead")}</p>
+            <div class="app-title">{t("privacy.sharing")}</div>
+            <p class="app-note">{t("privacy.usage.lead")} {t("privacy.usage.why")}</p>
+            <div class="card">
+              <div class="row">
+                <div class="label"><span>{t("privacy.stats")}</span><small>{t("privacy.stats.hint")}</small></div>
+                <button type="button" class="switch" role="switch" aria-checked="true" aria-label={t("privacy.stats")}></button>
+              </div>
+            </div>
+            <div class="app-title">{t("privacy.sent")}</div>
+            <div class="card">
+              <ul class="sent">
+                {
+                  sent.map(([label, text]) => (
+                    <li>
+                      <strong>{t(label)}:</strong> {t(text)}
+                    </li>
+                  ))
+                }
+              </ul>
+            </div>
+            <p class="app-note"><a href="/privacy/">{t("privacy.details")}</a></p>
+            <div class="app-title">{t("privacy.updates")}</div>
+            <div class="card">
+              <div class="row">
+                <div class="label"><span>{t("privacy.autoUpdate")}</span><small>{t("privacy.autoUpdate.hint")}</small></div>
+                <button type="button" class="switch" role="switch" aria-checked="true" aria-label={t("privacy.autoUpdate")}></button>
+              </div>
+              <div class="row">
+                <div class="label"><span>{t("privacy.channel")}</span><small>{t("privacy.channel.hint")}</small></div>
+                <div class="seg" role="group" aria-label={t("privacy.channel")}>
+                  <button type="button" aria-pressed="true">{t("privacy.channel.stable")}</button>
+                  <button type="button" aria-pressed="false">{t("privacy.channel.beta")}</button>
+                </div>
+              </div>
+              <div class="row">
+                <div class="label"><span>{t("privacy.check")}</span><small>{t("privacy.check.hint")}</small></div>
+              </div>
             </div>
           </div>
 
           <div class="app-page" data-panel="about" hidden>
-            <h3 class="app-h">About</h3>
+            <h3 class="app-h">{t("about.title")}</h3>
             <div class="card">
               <div class="row">
-                <div class="label"><span>unflub 0.1.0</span><small>Phone-style autocorrect for every text field.</small></div>
+                <div class="label"><span>unflub {SITE.version}</span><small>{t("about.tagline")}</small></div>
               </div>
               <div class="row">
-                <div class="label"><span>Private by design</span><small>Nothing you type is sent anywhere. unflub counts how it's used, never what you write.</small></div>
+                <div class="label"><span>{t("about.check")}</span><small>{t("about.check.auto")}</small></div>
+                <button type="button" class="app-btn ghost">{t("about.check.button")}</button>
               </div>
               <div class="row">
-                <div class="label"><span>Open source</span><small>MIT licensed. An RMGN product.</small></div>
+                <div class="label"><span>{t("about.tour")}</span><small>{t("about.tour.hint")}</small></div>
+                <button type="button" class="app-btn ghost">{t("about.tour.button")}</button>
+              </div>
+              <div class="row">
+                <div class="label"><span>{t("about.star")}</span><small>{t("about.star.hint")}</small></div>
+                <a class="app-btn ghost" href={SITE.repo}>{t("about.star.button")}</a>
               </div>
             </div>
           </div>
@@ -781,6 +964,56 @@ const apps = ["windowsterminal.exe", "powershell.exe", "cmd.exe", "wsl.exe", "ke
   .tile small {
     color: var(--muted);
     font-size: 12.5px;
+  }
+
+  .card.gap {
+    margin-top: 12px;
+  }
+
+  .app-btn.ghost {
+    background: var(--raised);
+    color: var(--ink) !important;
+    box-shadow: inset 0 0 0 1px var(--line);
+    font-weight: 500;
+    text-decoration: none;
+    flex: none;
+  }
+
+  .app-note {
+    margin: 0 0 10px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .app-note a {
+    color: var(--accent);
+  }
+
+  .card + .app-note {
+    margin-top: 10px;
+  }
+
+  .sent {
+    margin: 0;
+    padding: 14px 18px 14px 34px;
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+  }
+
+  .sent strong {
+    font-weight: 600;
+  }
+
+  .exact {
+    margin-top: 14px;
+  }
+
+  .exact summary {
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 13px;
+    margin-bottom: 10px;
   }
 
   /* Live pill preview, as in PillPreview.tsx, with the theme's pill colours. */
