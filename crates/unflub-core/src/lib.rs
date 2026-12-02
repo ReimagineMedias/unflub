@@ -778,12 +778,17 @@ impl Engine {
         let known = own.is_some();
         // A capitalised word mid-sentence is most likely a name (`Longbourn`, `Meryton`): no
         // fix. At a sentence start, or right after a reset where nothing was seen before it,
-        // capitals say nothing (`Teh` is still fixed).
-        let name_like = !cur.sentence_start && case::pattern(&self.word) == Case::Title;
-        if name_like {
+        // it may still be a name (`Folake said`), so leaving it gets a head start, small enough
+        // that a clear typo is fixed (`Couls`, `Teh`).
+        let title = case::pattern(&self.word) == Case::Title;
+        if title && !cur.sentence_start {
             return None;
         }
-        let keep = Some(0.0);
+        let keep = Some(if title {
+            self.ranker.tuning.title_at_start
+        } else {
+            0.0
+        });
         let flagged_by_system = |backend: &Option<Box<dyn SpellBackend>>, word: &str| {
             backend.as_ref().map(|b| !b.is_correct(word))
         };

@@ -109,6 +109,37 @@ fn unknown_word_without_a_close_match_stays() {
     assert_eq!(t.type_str("rmgn "), "rmgn ");
 }
 
+/// #35: a name after `Mr.`, `Dr.` or `e.g.` is mid-sentence, not at a sentence start.
+#[test]
+fn names_after_titles_and_abbreviations_stay() {
+    for text in [
+        "thanks Mr. Folake ",
+        "ask Mrs. Jenkinson today ",
+        "with Dr. Gaelle ",
+        "a brand, e.g. Revolut or Primark ",
+        "(i.e. Meryton) ",
+        "Ali vs. Rexall ",
+    ] {
+        let mut t = Typist::bundled();
+        assert_eq!(t.type_str(text), text);
+    }
+    // A real sentence end still lets a capitalised typo be fixed.
+    let mut t = Typist::bundled();
+    assert_eq!(t.type_str("I asked. Teh end "), "I asked. The end ");
+}
+
+/// #35: at a sentence start a capitalised unknown word gets a small head start, enough for a
+/// name one slip from a common word, not enough to keep a clear typo (`Couls` in the corpus).
+#[test]
+fn capitalised_names_at_a_sentence_start_get_a_head_start() {
+    for text in ["ok. Jing said hi ", "Hortons is open "] {
+        let mut t = Typist::bundled();
+        assert_eq!(t.type_str(text), text);
+    }
+    let mut t = Typist::bundled();
+    assert_eq!(t.type_str("ok. Couls you "), "ok. Could you ");
+}
+
 #[test]
 fn capitalised_name_mid_sentence_stays() {
     let mut t = Typist::bundled();
