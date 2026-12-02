@@ -2,9 +2,12 @@
     (not out yet) and phones or tablets (no download at all; they get a way to send the link to their PC). */
 type Os = "windows" | "mac" | "linux" | "mobile" | "other";
 
+import { withDeadline, windowsArch, type Arch } from "./download-core";
+
 interface UAData {
   platform?: string;
   mobile?: boolean;
+  getHighEntropyValues?: (hints: string[]) => Promise<{ architecture?: string; bitness?: string }>;
 }
 
 function detect(): Os {
@@ -22,6 +25,24 @@ function detect(): Os {
 
 const os = detect();
 document.documentElement.dataset["os"] = os;
+
+/** How long the browser may take to say which processor it runs on before the download falls back to x64. */
+const ARCH_TIMEOUT_MS = 500;
+
+/** The Windows processor, for the download API's `arch`: null means its x86_64 default. Never rejects. */
+export const arch: Promise<Arch | null> = (async () => {
+  if (os !== "windows") return null;
+  const nav = navigator as Navigator & { userAgentData?: UAData };
+  const userAgent = navigator.userAgent;
+  try {
+    const ask = nav.userAgentData?.getHighEntropyValues?.(["architecture", "bitness"]);
+    const v = ask ? await withDeadline(ask, ARCH_TIMEOUT_MS, "architecture").promise : {};
+    return windowsArch({ architecture: v.architecture, bitness: v.bitness, userAgent });
+  } catch {
+    return windowsArch({ userAgent });
+  }
+})();
+if (os === "windows") void arch.then((a) => (document.documentElement.dataset["arch"] = a ?? "x86_64"));
 
 const relabel = (full: (a: HTMLAnchorElement) => string, short: string): void => {
   for (const a of document.querySelectorAll<HTMLAnchorElement>("a[data-dl]")) {

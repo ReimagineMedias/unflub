@@ -19,12 +19,33 @@ export function pickRef(search: string, kept: string | null, known: ReadonlySet<
   return "site";
 }
 
-/** The API link, with the ref and (when there is one) the Turnstile token as `t`. */
-export function downloadUrl(api: string, ref: string, token?: string): string {
+/** The API link, with the ref, the Turnstile token as `t` and the processor as `arch` (each when there is one). */
+export function downloadUrl(api: string, ref: string, token?: string, arch?: Arch | null): string {
   const url = new URL(api);
   url.searchParams.set("ref", ref);
   if (token) url.searchParams.set("t", token);
+  if (arch) url.searchParams.set("arch", arch);
   return url.href;
+}
+
+/** The processor names the download API takes. Without `arch` it serves x86_64 to Windows. */
+export type Arch = "x86_64" | "aarch64";
+
+/** What the browser says about its processor: User-Agent Client Hints where they exist, and the UA string. */
+export interface ArchHints {
+  /** `getHighEntropyValues(["architecture"])`: "arm" or "x86" (Chromium browsers). */
+  architecture?: string | undefined;
+  /** `getHighEntropyValues(["bitness"])`: "64" or "32". */
+  bitness?: string | undefined;
+  userAgent?: string | undefined;
+}
+
+/** "aarch64" for Windows on ARM, null otherwise (the API's x86_64 default fits, and x64 builds also run under
+ *  emulation). Firefox and Safari send no client hints and Firefox on ARM reports x64, so they get the default. */
+export function windowsArch(h: ArchHints): Arch | null {
+  if (h.architecture?.toLowerCase() === "arm" && h.bitness !== "32") return "aarch64";
+  if (/\b(arm64|aarch64)\b/i.test(h.userAgent ?? "")) return "aarch64";
+  return null;
 }
 
 /** The API's JSON answer (`?format=json`, `{ "url": … }`), accepted only for an https URL on an allowed host. */

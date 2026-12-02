@@ -19,7 +19,9 @@ import {
   pickRef,
   targetFrom,
   withDeadline,
+  type Arch,
 } from "./download-core";
+import { arch as archReady } from "./os";
 
 interface TurnstileOptions {
   sitekey: string;
@@ -71,6 +73,12 @@ try {
 const isDownload = (a: HTMLAnchorElement): boolean => isDownloadHref(a.href, api);
 const links = [...document.querySelectorAll<HTMLAnchorElement>("a[data-dl]")].filter(isDownload);
 for (const a of links) a.href = downloadUrl(api, ref);
+/** Windows on ARM gets the arm64 installer; anything else keeps the API's x86_64 default. */
+let arch: Arch | null = null;
+void archReady.then((a) => {
+  arch = a;
+  if (a) for (const l of links) l.href = downloadUrl(api, ref, undefined, a);
+});
 
 let script: Promise<TurnstileApi> | null = null;
 let scriptTag: HTMLScriptElement | null = null;
@@ -180,7 +188,7 @@ async function check(): Promise<Outcome> {
 
 /** Ask the API where the installer is. Null on any failure: timeout, error status, CORS, or an unexpected answer. */
 async function installerUrl(token: string): Promise<string | null> {
-  const url = new URL(downloadUrl(api, ref, token));
+  const url = new URL(downloadUrl(api, ref, token, arch ?? (await archReady)));
   url.searchParams.set("format", "json");
   const abort = new AbortController();
   const timer = window.setTimeout(() => abort.abort(), API_TIMEOUT_MS);
@@ -240,7 +248,7 @@ if (siteKey && api) {
             label: "Open GitHub",
           });
           window.setTimeout(() => {
-            location.href = releases || downloadUrl(api, ref);
+            location.href = releases || downloadUrl(api, ref, undefined, arch);
           }, FALLBACK_DELAY_MS);
         })
         .finally(() => {
