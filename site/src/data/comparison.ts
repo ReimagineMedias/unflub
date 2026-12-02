@@ -71,7 +71,7 @@ export const ROWS: { name: string; cells: Cell[]; ours?: boolean; more?: boolean
       { mark: "partial", note: "Only the misspellings on its list" },
       { mark: "yes" },
       { mark: "yes" },
-      { mark: "partial", note: "Plain-text script, no stated licence" },
+      { mark: "partial", note: "Plain-text script, no stated license" },
       { mark: "no", note: "A listed word is fixed anywhere" },
       { mark: "no" },
       { mark: "no" },
