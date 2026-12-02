@@ -336,6 +336,17 @@ fn is_personal(personal: &HashSet<String>, lower: &str) -> bool {
             .any(|base| !base.is_empty() && personal.contains(base))
 }
 
+/// A shortcut's text in the case its trigger was typed (`Omw`: `On my way`). Text the user wrote
+/// with capitals, or a trigger typed in capitals (`BRB`, usually caps for the shortcut, not for
+/// the text), comes out as written.
+fn rule_text(typed: Case, to: &str) -> String {
+    if typed == Case::Upper || to.chars().any(char::is_uppercase) {
+        to.to_string()
+    } else {
+        case::apply(typed, to)
+    }
+}
+
 /// `d'angelo`, `o'reilly`, `c'est`, `qu'il`: one or two letters elided before an apostrophe.
 /// A fix without an apostrophe deletes them (`angelo`, `reilly`, `cost`), so it is refused.
 fn drops_elision(typed: &str, fixed: &str) -> bool {
@@ -610,7 +621,16 @@ impl Engine {
             counter.fetch_add(1, Ordering::Relaxed);
         }
         let skip_code = self.config.skip_code;
-        if skip_code && (self.session.in_backticks() || cur.code_like) {
+        if skip_code && self.session.in_backticks() {
+            self.skipped(|s| &s.code_context);
+            return None;
+        }
+        // The user's own shortcuts come before the code rules (#52): a whole token they defined
+        // (`addr1`, `sig_`, `;sig`, `OMW`) is theirs to expand.
+        if let Some(to) = self.token_rule(&cur) {
+            return self.replacement(to, tail, boundary, Source::UserRule);
+        }
+        if skip_code && cur.code_like {
             self.skipped(|s| &s.code_context);
             return None;
         }
@@ -635,10 +655,6 @@ impl Engine {
             return None;
         }
         let case = case::pattern(word);
-        if skip_code && matches!(case, Case::Upper | Case::Mixed) {
-            self.skipped(|s| &s.code_context);
-            return None;
-        }
         self.lower.clear();
         self.lower
             .extend(word.chars().flat_map(char::to_lowercase).map(|c| {
@@ -651,13 +667,13 @@ impl Engine {
         if self.learned.contains(&self.lower) {
             return None;
         }
+        // A shortcut after an opening quote or bracket (`(omw`).
         if let Some(to) = self.rules.user.get(&self.lower) {
-            let to = if to.chars().any(char::is_uppercase) {
-                to.clone()
-            } else {
-                case::apply(case, to)
-            };
-            return self.replacement(to, tail, boundary, Source::UserRule);
+            return self.replacement(rule_text(case, to), tail, boundary, Source::UserRule);
+        }
+        if skip_code && matches!(case, Case::Upper | Case::Mixed) {
+            self.skipped(|s| &s.code_context);
+            return None;
         }
         if word.chars().count() < self.config.min_word_len
             || case == Case::Mixed
@@ -692,6 +708,31 @@ impl Engine {
         }
         let fixed = self.cased(source, fixed, case);
         self.replacement(fixed, tail, boundary, source)
+    }
+
+    /// The user's shortcut whose trigger is the whole token before the caret, ignoring case.
+    /// Leaves the token in `self.word` (what a match replaces) and its key in `self.lower`.
+    fn token_rule(&mut self, cur: &session::Current) -> Option<String> {
+        if self.rules.user.is_empty() {
+            return None;
+        }
+        self.word.clear();
+        self.word
+            .extend(self.session.chars(cur.token_start, cur.end));
+        self.lower.clear();
+        self.lower
+            .extend(self.word.chars().flat_map(char::to_lowercase).map(|c| {
+                if c == '\u{2019}' {
+                    '\''
+                } else {
+                    c
+                }
+            }));
+        if self.learned.contains(&self.lower) {
+            return None;
+        }
+        let to = self.rules.user.get(&self.lower)?;
+        Some(rule_text(case::pattern(&self.word), to))
     }
 
     /// A ranked fix in the case the user typed (the OS returns its fixes already cased).

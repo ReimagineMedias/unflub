@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import { openExternal } from "./api";
+import { isShortcutTrigger } from "./dictionary";
 import { t } from "./i18n";
 import type { ExternalUrl } from "./links";
 import { LIMITS } from "./types";
@@ -263,9 +264,12 @@ export function RuleList({ rules, onChange, onCommit }: {
 }) {
   const [from, setFrom] = useState("");
   const [target, setTarget] = useState("");
+  const hintId = useId();
+  const f = from.trim();
+  const warning = f && !isShortcutTrigger(f) ? t("dictionary.shortcuts.invalid") : undefined;
   const add = () => {
-    const f = from.trim(), to = target.trim();
-    if (!f || !to) return;
+    const to = target.trim();
+    if (!f || !to || warning) return;
     onChange([...rules.filter(([k]) => k.toLowerCase() !== f.toLowerCase()), [f, to]]);
     setFrom("");
     setTarget("");
@@ -276,7 +280,7 @@ export function RuleList({ rules, onChange, onCommit }: {
       {rules.map(([f, to], i) => (
         <div className="rule" key={i}>
           <RuleTrigger value={f} onRename={(typed) => {
-            if (rules.some(([other], j) => j !== i && other.toLowerCase() === typed.toLowerCase())) return;
+            if (!isShortcutTrigger(typed) || rules.some(([other], j) => j !== i && other.toLowerCase() === typed.toLowerCase())) return;
             onChange(rules.map((r, j) => (j === i ? [typed, r[1]] : r)));
           }} />
           <span className="arrow">→</span>
@@ -287,11 +291,15 @@ export function RuleList({ rules, onChange, onCommit }: {
         </div>
       ))}
       <form className="rule" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <input value={from} onChange={(e) => setFrom(e.target.value)} placeholder={t("dictionary.shortcuts.fromPlaceholder")} aria-label={t("dictionary.shortcuts.newTyped")} maxLength={LIMITS.word} spellCheck={false} />
+        <input value={from} onChange={(e) => setFrom(e.target.value)} placeholder={t("dictionary.shortcuts.fromPlaceholder")} aria-label={t("dictionary.shortcuts.newTyped")} maxLength={LIMITS.word} spellCheck={false}
+          aria-invalid={warning ? true : undefined} aria-describedby={warning ? hintId : undefined} />
         <span className="arrow">→</span>
         <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder={t("dictionary.shortcuts.toPlaceholder")} aria-label={t("dictionary.shortcuts.newBecomes")} maxLength={LIMITS.replacement} spellCheck={false} />
-        <button className="icon-btn" type="submit" aria-label={t("dictionary.shortcuts.add")}>+</button>
+        <button className="icon-btn" type="submit" aria-label={t("dictionary.shortcuts.add")} disabled={Boolean(warning)}>+</button>
       </form>
+      <div id={hintId} aria-live="polite">
+        {warning && <small className="muted chip-hint">{warning}</small>}
+      </div>
     </div>
   );
 }

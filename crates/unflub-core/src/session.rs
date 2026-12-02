@@ -26,6 +26,8 @@ fn is_code_punct(c: char) -> bool {
 pub struct Current {
     pub start: usize,
     pub end: usize,
+    /// Start of the whitespace-delimited token the word ends (`;sig`, `src/main`).
+    pub token_start: usize,
     /// The whitespace-delimited token around the word holds code punctuation or digits.
     pub code_like: bool,
     /// Range of the previous word if it is separated from this one by spaces only.
@@ -183,6 +185,7 @@ impl Session {
         Some(Current {
             start,
             end,
+            token_start,
             code_like,
             prev: self.prev_word(token_start),
             sentence_start: self.sentence_start(token_start),
