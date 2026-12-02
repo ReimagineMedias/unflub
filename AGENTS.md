@@ -79,6 +79,10 @@ Repo is private until v0.1, then flipped public.
   field names `name` and `id`, not `code_file`/`debug_id`) and ends the process with `TerminateProcess` (exit 101);
   `abort()` started Windows Error Reporting and took seconds. The default panic hook is not called: it prints the
   message, which may hold typed text.
+- Windows' in-box input methods are the TSF profiles under `HKLM\SOFTWARE\Microsoft\CTF\TIP\{clsid}\LanguageProfile\<langid>`;
+  `policy::IME_LANGUAGES` mirrors build 26300's list (2026-12-02). The hook sees only the layout's language, so an input
+  method on another language's layout (Pinyin on en-US, Unikey/EVKey) is not detected. Remote desktop clients are
+  hard-coded in `policy::REMOTE_CLIENTS` (never corrected, no Stats words), like `TERMINAL_APPS`: no settings migration.
 - UI Automation (and MSAA) queries switch on Chromium's accessibility tree, costing CPU and memory in Chrome and Electron.
   The adapter asks UIA only on focus changes, clicks, Tab and Enter. Every field, standard edits included, is secure
   until UIA clears it (#40); a standard edit UIA already cleared stays cleared for Enter or a click in the same HWND.

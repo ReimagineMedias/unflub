@@ -208,6 +208,24 @@ pub const SCANCODE_CONSOLES: &[&str] = &[
     "uvnc_viewer.exe",
 ];
 
+/// Remote desktop clients. UI Automation sees the whole remote session as one surface that is
+/// never a password field, so a remote password box or terminal prompt can't be detected:
+/// never corrected, whatever the exclude list says, and no words kept (#67). VNC viewers are in
+/// [`SCANCODE_CONSOLES`].
+pub const REMOTE_CLIENTS: &[&str] = &[
+    "mstsc.exe",    // Remote Desktop Connection
+    "msrdc.exe",    // Remote Desktop client session
+    "msrdcw.exe",   // Remote Desktop client window
+    "wfica32.exe",  // Citrix Workspace session
+    "cdviewer.exe", // Citrix Desktop Viewer
+    "anydesk.exe",
+    "teamviewer.exe",
+    "parsecd.exe",
+    "rustdesk.exe",
+    "mremoteng.exe", // mRemoteNG, which hosts RDP and VNC sessions in its own window
+    "rdcman.exe",    // Sysinternals Remote Desktop Connection Manager, same
+];
+
 /// Terminals and SSH clients the default exclude list doesn't have. A password prompt there
 /// can't be detected (it is just text after Enter), so they are never corrected (review S4).
 /// The usual Windows consoles are in the user's exclude list instead (see
@@ -250,6 +268,8 @@ const DEFAULT_EXCLUDED_TERMINALS: &[&str] = &[
 pub fn never_correct(app: &str) -> Option<&'static str> {
     if SCANCODE_CONSOLES.contains(&app) {
         Some("virtual machine or remote console")
+    } else if REMOTE_CLIENTS.contains(&app) {
+        Some("remote desktop")
     } else if TERMINAL_APPS.contains(&app) {
         Some("terminal")
     } else {
@@ -263,9 +283,10 @@ pub fn is_terminal_app(app: &str) -> bool {
 }
 
 /// May the local Stats page keep the words of a fix made in `app`? Never for terminals (the
-/// "word" may be a password typed at a prompt) or when the app is unknown.
+/// "word" may be a password typed at a prompt), apps unflub never corrects (remote desktops,
+/// VM consoles), or when the app is unknown.
 pub fn keep_words(app: Option<&str>) -> bool {
-    app.is_some_and(|a| !is_terminal_app(a))
+    app.is_some_and(|a| !is_terminal_app(a) && never_correct(a).is_none())
 }
 
 /// A UI Automation class name of a terminal's input inside an otherwise ordinary app: xterm.js,
@@ -515,11 +536,42 @@ mod tests {
             assert_eq!(never_correct(app), None, "{app}");
             assert!(!keep_words(Some(app)), "{app}");
         }
-        for app in ["notepad.exe", "slack.exe", "code.exe", "mstsc.exe"] {
+        for app in ["notepad.exe", "slack.exe", "code.exe"] {
             assert_eq!(never_correct(app), None, "{app}");
             assert!(keep_words(Some(app)), "{app}");
         }
         assert!(!keep_words(None), "unknown app keeps no words");
+    }
+
+    /// #67: a password box or terminal prompt in a remote session is invisible here, so remote
+    /// desktop clients are never corrected and keep no words, whatever the exclude list says.
+    #[test]
+    fn remote_desktop_clients_are_never_corrected() {
+        for app in [
+            "mstsc.exe",
+            "msrdc.exe",
+            "msrdcw.exe",
+            "wfica32.exe",
+            "cdviewer.exe",
+            "anydesk.exe",
+            "teamviewer.exe",
+            "parsecd.exe",
+            "rustdesk.exe",
+            "mremoteng.exe",
+            "rdcman.exe",
+        ] {
+            assert_eq!(never_correct(app), Some("remote desktop"), "{app}");
+            assert!(!keep_words(Some(app)), "{app}");
+        }
+        // VNC viewers were already never corrected as remote consoles; they keep no words either.
+        for app in SCANCODE_CONSOLES {
+            assert!(never_correct(app).is_some(), "{app}");
+            assert!(!keep_words(Some(app)), "{app}");
+        }
+        // The hook compares lowercased exe names.
+        assert!(REMOTE_CLIENTS
+            .iter()
+            .all(|a| *a == a.to_lowercase() && a.ends_with(".exe")));
     }
 
     /// Owner live test: only a plain second Backspace keeps the hold for the undo; everything
