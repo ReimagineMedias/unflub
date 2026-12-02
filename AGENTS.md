@@ -50,7 +50,8 @@ Repo is private until v0.1, then flipped public.
   Shift, unshifted characters stay packets so a batch never touches Shift (lone Shift taps open JetBrains' Search
   Everywhere); in apps that drop packets (`inject::PACKETS_BECOME_SPACES`: notepad.exe) such a fix is skipped instead.
   A partial SendInput is unwound by what is down (`unwind_injection`, `unwind_keys`), never by pairs.
-- Fixes type the word's last letter first, then delete it with the word (`plan_correction`): it clears an inline
+- Fixes type the word's last letter first, then delete it with the word (`plan_correction`; `first_letter` picks
+  another if that key is still down, which would arrive as a repeat, or has no key on the layout): it clears an inline
   autocomplete selection (#108) without setting off Word/Outlook/Google Docs autocorrect, which a space or punctuation
   typed first did (#42: `ddon't`). Undo types the plain order, so in those apps undoing `don't` types `dont ` and the
   app's own autocorrect may change it back; nothing in the keystroke order can avoid that.

@@ -180,8 +180,9 @@ pub const TAB: Stroke = Stroke::Vk {
 /// A correction's keystrokes: `delete` characters before the caret become `insert`, which ends
 /// with the boundary key the user pressed.
 ///
-/// `last_typed`, the word's own last letter, is typed **first** again, then deleted along with
-/// the word, then the fixed word and the boundary are typed. Fields with inline autocomplete
+/// `last_typed`, a letter ([`first_letter`]: usually the word's own last one), is typed
+/// **first**, then deleted along with the word, then the fixed word and the boundary are
+/// typed. Fields with inline autocomplete
 /// (Excel, the browser address bar, some combo boxes) have the suggested tail selected after
 /// the word; a first Backspace would only remove that selection, leaving one letter behind
 /// (`teh` + Space became `tthe `, #108 the same with Enter). Typing replaces the selection and
@@ -208,6 +209,25 @@ pub fn plan_correction(delete: usize, insert: &str, last_typed: Option<char>) ->
         }
         None => plan(delete, insert),
     }
+}
+
+/// The letter a fix types first ([`plan_correction`]), from the typed `word`: its last letter
+/// or digit that has a key on the layout whose key isn't down (`down(vk)`). Typing fast, the
+/// last letter's key is often still held as the boundary goes down; sent again, it would reach
+/// the app as an auto-repeat, which some apps drop, and the extra Backspace would then eat the
+/// character before the word. A letter with a key also needs no Unicode packet. Any letter
+/// clears an autocomplete selection, so failing those, any of a to z that qualifies; failing
+/// that, the word's last letter or digit as it is. A word without any (`None`) keeps its
+/// boundary first. Usually the first candidate wins: one lookup.
+pub fn first_letter(word: &str, keys: &impl KeyLookup, down: impl Fn(u16) -> bool) -> Option<char> {
+    let typable =
+        |c: &char| c.is_alphanumeric() && keys.key_for(*c).is_some_and(|(vk, _, _)| !down(vk));
+    let last = word.chars().rev().find(|c| c.is_alphanumeric())?;
+    word.chars()
+        .rev()
+        .find(typable)
+        .or_else(|| ('a'..='z').find(typable))
+        .or(Some(last))
 }
 
 /// `delete` backspaces, then `insert`. `\n` (or a lone `\r`, or `\r\n`) is sent as Enter and
@@ -1214,7 +1234,8 @@ mod tests {
             let Action::Replace(fix) = engine.on_key(Key::Boundary(boundary), &ctx) else {
                 panic!("{word:?} not fixed");
             };
-            let strokes = plan_correction(fix.delete, &fix.insert, fix.original.chars().last());
+            let first = first_letter(&fix.original, &Us, |_| false);
+            let strokes = plan_correction(fix.delete, &fix.insert, first);
             assert_eq!(
                 strokes[0],
                 Stroke::Unit(word.chars().last().unwrap() as u16)
@@ -1400,6 +1421,70 @@ mod tests {
         // Packets for characters without a key are what they always were.
         let accented = with_keys(plan(3, "café"), &Us, none);
         assert_eq!(packet_veto(notepad, &accented, &Us), None);
+    }
+
+    /// The letter typed first: the word's last one with a key that isn't down, then any a to z
+    /// that qualifies, then the last letter as it is.
+    #[test]
+    fn the_first_letter_has_a_key_that_is_not_down() {
+        let up = |_| false;
+        assert_eq!(first_letter("teh", &Us, up), Some('h'));
+        assert_eq!(first_letter("ab12", &Us, up), Some('2'));
+        assert_eq!(first_letter("don'", &Us, up), Some('n'));
+        // Its key still held: another letter, never one on the same key.
+        let l_down = |vk| vk == u16::from(b'L');
+        assert_eq!(first_letter("untill", &Us, l_down), Some('i'));
+        assert_eq!(first_letter("ll", &Us, l_down), Some('a'));
+        assert_eq!(first_letter("café", &Us, up), Some('f'));
+        assert_eq!(first_letter("éé", &Us, up), Some('a'));
+        // No key for anything: the last letter, which goes as a packet.
+        struct NoKeys;
+        impl KeyLookup for NoKeys {
+            fn key_for(&self, _: char) -> Option<(u16, u16, bool)> {
+                None
+            }
+        }
+        assert_eq!(first_letter("éa", &NoKeys, up), Some('a'));
+        assert_eq!(first_letter("", &Us, up), None);
+        assert_eq!(first_letter("''", &NoKeys, up), None);
+    }
+
+    /// Typing fast, the word's last key is still down when the boundary goes down. Sent again,
+    /// that letter reaches the app as an auto-repeat; an app that drops repeats loses it, and
+    /// the extra Backspace eats the space before the word. Another letter goes first instead.
+    /// (A letter of the fix on that same key still arrives as a repeat, as it did before.)
+    #[test]
+    fn a_letter_still_held_is_not_typed_first() {
+        let none = ShiftKeys::default();
+        let held = u16::from(b'X');
+        // An app that ignores a key-down for a key it already has down (the user's X).
+        let into_app = |strokes: Vec<Stroke>| {
+            let mut down = vec![held];
+            let events: Vec<KeyEvent> = key_events(&with_keys(strokes, &Us, none), none)
+                .into_iter()
+                .filter(|e| match *e {
+                    KeyEvent::Vk { vk, up: false, .. } if down.contains(&vk) => false,
+                    KeyEvent::Vk { vk, up: false, .. } => {
+                        down.push(vk);
+                        true
+                    }
+                    KeyEvent::Vk { vk, up: true, .. } => {
+                        down.retain(|&d| d != vk);
+                        true
+                    }
+                    KeyEvent::Unit { .. } => true,
+                })
+                .collect();
+            type_into("ok thx", none, &events).0
+        };
+        // A user rule thx -> thanks.
+        assert_eq!(
+            into_app(plan_correction(3, "thanks ", Some('x'))),
+            "okthanks "
+        );
+        let first = first_letter("thx", &Us, |vk| vk == held);
+        assert_eq!(first, Some('h'));
+        assert_eq!(into_app(plan_correction(3, "thanks ", first)), "ok thanks ");
     }
 
     /// The real lookup on this thread's layout (a query; nothing is typed). Space is the same
