@@ -103,6 +103,9 @@ pub struct AppInfo {
     /// Runs from an installed location, so it may add itself to start at login
     /// (`install::login_allowed`).
     pub login_allowed: bool,
+    /// Built with somewhere to send crash reports (`crash::enabled`). Without it the window
+    /// hides the crash-report switch and never asks to send one (#71).
+    pub crash_reports_available: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -1318,11 +1321,13 @@ pub fn run() {
                         disable_remote_config: true,
                     },
                     login_allowed: false,
+                    crash_reports_available: crash::enabled(),
                 },
                 None => AppInfo {
                     install_source,
                     managed: Managed::read(),
                     login_allowed: install::login_allowed(install_source),
+                    crash_reports_available: crash::enabled(),
                 },
             };
             app.manage(info);
@@ -1497,6 +1502,22 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #71: the window learns whether this build can send crash reports at all.
+    #[test]
+    fn the_window_knows_whether_crash_reports_can_be_sent() {
+        let info = AppInfo {
+            install_source: InstallSource::Installer,
+            managed: Managed::default(),
+            login_allowed: true,
+            crash_reports_available: crash::enabled(),
+        };
+        let json = serde_json::to_value(info).unwrap();
+        assert_eq!(json["crashReportsAvailable"], crash::enabled());
+        if option_env!("SENTRY_DSN").is_none_or(|d| d.trim().is_empty()) {
+            assert_eq!(json["crashReportsAvailable"], false, "no DSN in this build");
+        }
+    }
 
     #[test]
     fn a_window_patch_keeps_word_sources_clean_for_the_checked_save() {

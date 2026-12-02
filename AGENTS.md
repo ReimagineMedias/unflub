@@ -136,7 +136,8 @@ Repo is private until v0.1, then flipped public.
   is dropped unless the cached verified manifest still offers that exact file (`still_offered`). Only `install-source` = installer
   self-updates (`install.rs`); winget, chocolatey, scoop, store show "Update with ..." instead. Release builds only.
 - Privacy/network map is in `docs/architecture.md#network-and-privacy`. Usage stats (`usage.rs`) and crash reports
-  (`crash.rs`, Sentry, inert without `SENTRY_DSN` at build time) default ON. The tour asks only about crash reports and
+  (`crash.rs`, Sentry, inert without `SENTRY_DSN` at build time; such a build hides the crash switch, preview and
+  first-run line via `AppInfo.crash_reports_available`, #71) default ON. The tour asks only about crash reports and
   shows the Terms line on its last step; usage stats are switched off only in Settings > Privacy. Tests pin the payload
   keys to the contract allowlist. Usage report schema 3 since 2026-11-25 (spec `.local/telemetry-v3-spec.md`; the API
   must accept 3 before an app sending it ships): one frozen report per day (retried alone while the next day counts),
@@ -163,7 +164,7 @@ Repo is private until v0.1, then flipped public.
   input before a foreground switch, is excused (UIPI hides it from LL hooks; #135). A failed keyboard reinstall sends
   `KeyboardHookLost`, retried every watchdog tick; the engine turns it into `Ready { hooked: false }` (#143).
 - Preview the settings UI in a plain browser (`cd app; npx vite`): query params `?welcome` (first run), `?page=tour`,
-  `?update=ready&critical`, `?crash`, `?unsaved`, `?managed`, `?source=scoop`, `?theme=ink&mode=dark`. The System theme is
+  `?update=ready&critical`, `?crash`, `?nocrashreports`, `?unsaved`, `?managed`, `?source=scoop`, `?theme=ink&mode=dark`. The System theme is
   translucent only over Mica (Windows 11 build 22000+, `system::has_mica`, page attribute `data-backdrop="mica"`);
   Windows 10 and the browser preview show its opaque fallback (#101).
 - Uninstall: Tauri's NSIS template already deletes `HKCU\...\Run\unflub` (not on `/UPDATE`) and has a "Delete the

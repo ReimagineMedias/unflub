@@ -256,6 +256,7 @@ const mockInfo = (): AppInfo => {
   return {
     installSource: (query().get("source") as AppInfo["installSource"] | null) ?? "installer",
     loginAllowed: !query().has("portable"),
+    crashReportsAvailable: !query().has("nocrashreports"),
     managed: { disableUpdates: managed, disableUsageStats: managed, disableCrashReports: managed, disableRemoteConfig: managed },
   };
 };

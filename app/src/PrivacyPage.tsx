@@ -22,6 +22,8 @@ export function PrivacyPage({ settings: s, info, update }: {
   update: (patch: Partial<Settings>) => void;
 }) {
   const m = info?.managed;
+  // A build without anywhere to send crash reports (#71) doesn't offer them.
+  const crashReports = info?.crashReportsAvailable === true;
 
   return (
     <>
@@ -38,10 +40,12 @@ export function PrivacyPage({ settings: s, info, update }: {
           <Switch label={t("privacy.stats")} disabled={m?.disableUsageStats}
             checked={s.shareUsageStats && !m?.disableUsageStats} onChange={(v) => update({ shareUsageStats: v })} />
         </Row>
-        <Row label={t("privacy.crashes")} hint={m?.disableCrashReports ? t("privacy.managed") : t("privacy.crashes.hint")}>
-          <Switch label={t("privacy.crashes")} disabled={m?.disableCrashReports}
-            checked={s.sendCrashReports && !m?.disableCrashReports} onChange={(v) => update({ sendCrashReports: v })} />
-        </Row>
+        {crashReports && (
+          <Row label={t("privacy.crashes")} hint={m?.disableCrashReports ? t("privacy.managed") : t("privacy.crashes.hint")}>
+            <Switch label={t("privacy.crashes")} disabled={m?.disableCrashReports}
+              checked={s.sendCrashReports && !m?.disableCrashReports} onChange={(v) => update({ sendCrashReports: v })} />
+          </Row>
+        )}
       </div>
 
       <div className="section-title">{t("privacy.sent")}</div>
@@ -61,7 +65,7 @@ export function PrivacyPage({ settings: s, info, update }: {
           const { stats, lastStats } = await usageReportPreview();
           return { json: lastStats, hint: t(lastStats ? "privacy.preview.last.hint" : stats ? "privacy.preview.last.empty" : "privacy.preview.off") };
         }} />
-        <CrashReportPreview label={t("privacy.preview.crash")} />
+        {crashReports && <CrashReportPreview label={t("privacy.preview.crash")} />}
       </div>
       <p className="note"><ExternalLink href={LINKS.privacy}>{t("privacy.details")}</ExternalLink></p>
 

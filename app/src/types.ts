@@ -98,6 +98,8 @@ export interface AppInfo {
   installSource: InstallSource;
   /** Runs from an installed location, so start at login is available. */
   loginAllowed: boolean;
+  /** This build has somewhere to send crash reports. Without it the switch is hidden. */
+  crashReportsAvailable: boolean;
   managed: {
     disableUpdates: boolean;
     disableUsageStats: boolean;

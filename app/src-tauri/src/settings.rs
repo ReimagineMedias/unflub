@@ -998,6 +998,7 @@ mod tests {
             managed: crate::managed::Managed::default(),
             install_source: crate::install::InstallSource::Installer,
             login_allowed: true,
+            crash_reports_available: false,
         }
     }
 

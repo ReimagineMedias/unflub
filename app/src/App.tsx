@@ -378,7 +378,7 @@ export default function App() {
         {fileError && <p className="banner" role="alert">{t("settings.fileError", { message: fileError })}</p>}
         {saveError && <p className="banner" role="alert">{t("settings.saveError", { message: saveError })}</p>}
         {notSaved && <p className="banner" role="alert">{t("settings.unsaved")}</p>}
-        <Banners crash={crash} onCrash={answerCrash} interference={interference} update={u} autoUpdate={s.autoUpdate}
+        <Banners crash={crash && info?.crashReportsAvailable === true} onCrash={answerCrash} interference={interference} update={u} autoUpdate={s.autoUpdate}
           onInstall={install} onDetails={() => setPage("about")} />
 
         {page === "general" && (

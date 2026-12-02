@@ -115,6 +115,7 @@ export function Tour({ settings: s, info, update, onClose }: {
   const [fixed, setFixed] = useState(false);
   const [undone, setUndone] = useState<string | null>(null);
   const managed = info?.managed;
+  const crashReports = info?.crashReportsAvailable === true;
   const learn = s.learnAfterUndos;
   const root = useRef<HTMLDivElement>(null);
   const shownStep = useRef(step);
@@ -194,18 +195,20 @@ export function Tour({ settings: s, info, update, onClose }: {
         <>
           <h1>{t("tour.data.title")}</h1>
           <p className="lead">{t("tour.data.lead")}</p>
-          <Disclosure />
+          <Disclosure crashReports={crashReports} />
           <div className="card">
-            <Row label={t("privacy.crashes")} hint={managed?.disableCrashReports ? t("privacy.managed") : undefined}>
-              <Switch label={t("privacy.crashes")} disabled={managed?.disableCrashReports}
-                checked={s.sendCrashReports && !managed?.disableCrashReports} onChange={(v) => update({ sendCrashReports: v })} />
-            </Row>
+            {crashReports && (
+              <Row label={t("privacy.crashes")} hint={managed?.disableCrashReports ? t("privacy.managed") : undefined}>
+                <Switch label={t("privacy.crashes")} disabled={managed?.disableCrashReports}
+                  checked={s.sendCrashReports && !managed?.disableCrashReports} onChange={(v) => update({ sendCrashReports: v })} />
+              </Row>
+            )}
             <Row label={t("general.login")} hint={info && !info.loginAllowed ? t("general.login.unavailable") : t("general.login.hint")}>
               <Switch label={t("general.login")} disabled={info ? !info.loginAllowed : false}
                 checked={s.startAtLogin && (info?.loginAllowed ?? true)} onChange={(v) => update({ startAtLogin: v })} />
             </Row>
           </div>
-          <small className="muted tour-later">{t("tour.data.later")}</small>
+          <small className="muted tour-later">{t(crashReports ? "tour.data.later" : "tour.data.later.login")}</small>
         </>
       )}
 

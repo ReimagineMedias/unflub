@@ -23,14 +23,15 @@ export function AppIcon({ className }: { className?: string }) {
   );
 }
 
-/** Short, plain list of what is shared. Used by the tour; the Privacy page has the full list. */
-export function Disclosure() {
+/** Short, plain list of what is shared. Used by the tour; the Privacy page has the full list.
+ * `crashReports`: this build can send them. */
+export function Disclosure({ crashReports }: { crashReports: boolean }) {
   return (
     <div className="disclosure">
       <p>{t("privacy.disclosure.lead")}</p>
       <ul>
         <li>{t("privacy.disclosure.usage")}</li>
-        <li>{t("privacy.disclosure.crashes")}</li>
+        {crashReports && <li>{t("privacy.disclosure.crashes")}</li>}
       </ul>
     </div>
   );
