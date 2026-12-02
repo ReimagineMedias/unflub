@@ -340,14 +340,14 @@ impl Settings {
             ),
         ] {
             if locked && changed {
-                return Err(io::Error::new(
+                return Err(Refusal::Managed.error(
                     io::ErrorKind::PermissionDenied,
                     format!("{key} is managed by your organization."),
                 ));
             }
         }
         if !info.login_allowed && self.start_at_login != previous.start_at_login {
-            return Err(io::Error::new(
+            return Err(Refusal::InstalledOnly.error(
                 io::ErrorKind::PermissionDenied,
                 "Start at login is available in the installed version.",
             ));
@@ -420,8 +420,84 @@ impl Settings {
     }
 }
 
+/// Why a settings change was refused. The window gets [`Refusal::code`] and shows its own words
+/// for it (`app/src/settingsError.ts`); the English message stays for logs, the CLI and the
+/// settings file banner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// An unknown key, a wrong type, or a value outside its limits.
+    Invalid,
+    /// Locked by machine policy.
+    Managed,
+    /// Start at login, in a copy that isn't installed.
+    InstalledOnly,
+    /// settings.json changed on disk and isn't read yet.
+    PendingEdit,
+    /// settings.json holds an invalid edit.
+    FixFile,
+    /// settings.json would pass its size limit.
+    TooLarge,
+}
+
+impl Refusal {
+    #[cfg(test)]
+    const ALL: [Self; 6] = [
+        Self::Invalid,
+        Self::Managed,
+        Self::InstalledOnly,
+        Self::PendingEdit,
+        Self::FixFile,
+        Self::TooLarge,
+    ];
+
+    /// Stable: the window maps it to words.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Invalid => "invalid",
+            Self::Managed => "managed",
+            Self::InstalledOnly => "installed-only",
+            Self::PendingEdit => "pending-edit",
+            Self::FixFile => "fix-file",
+            Self::TooLarge => "too-large",
+        }
+    }
+
+    fn error(self, kind: io::ErrorKind, message: impl Into<String>) -> io::Error {
+        io::Error::new(
+            kind,
+            Refused {
+                why: self,
+                message: message.into(),
+            },
+        )
+    }
+}
+
+#[derive(Debug)]
+struct Refused {
+    why: Refusal,
+    message: String,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// The code the window gets for a failed settings change: the refusal's, or `failed` for
+/// anything else (a disk error).
+pub fn error_code(error: &io::Error) -> &'static str {
+    error
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<Refused>())
+        .map_or("failed", |r| r.why.code())
+}
+
 fn invalid(message: impl Into<String>) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message.into())
+    Refusal::Invalid.error(io::ErrorKind::InvalidData, message)
 }
 
 /// A plausible BCP 47 tag (`en`, `en-US`, `sr-Latn-RS`), or the default. The tag goes to the
@@ -501,7 +577,9 @@ fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
         .take(MAX_SETTINGS_BYTES + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_SETTINGS_BYTES {
-        return Err(invalid("settings.json exceeds 8 MiB."));
+        return Err(
+            Refusal::TooLarge.error(io::ErrorKind::InvalidData, "settings.json exceeds 8 MiB.")
+        );
     }
     Ok(bytes)
 }
@@ -809,12 +887,14 @@ impl Store {
         let mut next = prev.clone();
         let next = change(&prev, &mut next)?;
         if !file.unreadable && stamp(&self.path)? != file.seen {
-            return Err(io::Error::other(
+            return Err(Refusal::PendingEdit.error(
+                io::ErrorKind::Other,
                 "settings.json has a pending edit. Try again shortly.",
             ));
         }
         if file.invalid_edit {
-            return Err(invalid(
+            return Err(Refusal::FixFile.error(
+                io::ErrorKind::InvalidData,
                 "Fix the invalid edit in settings.json before saving.",
             ));
         }
@@ -897,7 +977,9 @@ impl Store {
         }
         let bytes = serde_json::to_vec_pretty(&value)?;
         if bytes.len() as u64 > MAX_SETTINGS_BYTES {
-            return Err(invalid("settings.json exceeds 8 MiB."));
+            return Err(
+                Refusal::TooLarge.error(io::ErrorKind::InvalidData, "settings.json exceeds 8 MiB.")
+            );
         }
         if file.unreadable {
             // Never replace a file we couldn't read without a copy of it.
@@ -963,33 +1045,96 @@ mod tests {
         let mut info = installed();
         info.managed.disable_updates = true;
         info.managed.disable_usage_stats = true;
-        for (key, value) in [
-            ("enabled", serde_json::json!("false")),
+        for (key, value, code) in [
+            ("enabled", serde_json::json!("false"), "invalid"),
             (
                 "personalWords",
                 serde_json::json!(["a".repeat(MAX_WORD_CHARS + 1)]),
+                "invalid",
             ),
-            ("personalWords", serde_json::json!(["two words"])),
-            ("userRules", serde_json::json!([["omw", ""]])),
-            ("userRules", serde_json::json!([["omw", " \n\t "]])),
-            ("userRules", serde_json::json!([["   ", "on my way"]])),
-            ("excludedApps", serde_json::json!(["C:\\bad.exe"])),
-            ("pillDurationMs", serde_json::json!(299)),
-            ("pauseShortcut", serde_json::json!("Ctrl+A")),
-            ("shareUsageStats", serde_json::json!(false)),
-            ("channel", serde_json::json!("beta")),
-            ("schemaVersion", serde_json::json!(SCHEMA_VERSION)),
-            ("enabeld", serde_json::json!(false)),
+            ("personalWords", serde_json::json!(["two words"]), "invalid"),
+            ("userRules", serde_json::json!([["omw", ""]]), "invalid"),
+            (
+                "userRules",
+                serde_json::json!([["omw", " \n\t "]]),
+                "invalid",
+            ),
+            (
+                "userRules",
+                serde_json::json!([["   ", "on my way"]]),
+                "invalid",
+            ),
+            (
+                "excludedApps",
+                serde_json::json!(["C:\\bad.exe"]),
+                "invalid",
+            ),
+            ("pillDurationMs", serde_json::json!(299), "invalid"),
+            ("pauseShortcut", serde_json::json!("Ctrl+A"), "invalid"),
+            ("shareUsageStats", serde_json::json!(false), "managed"),
+            ("channel", serde_json::json!("beta"), "managed"),
+            (
+                "schemaVersion",
+                serde_json::json!(SCHEMA_VERSION),
+                "invalid",
+            ),
+            ("enabeld", serde_json::json!(false), "invalid"),
         ] {
             let patch = Map::from_iter([(key.to_owned(), value)]);
-            assert!(
-                store
-                    .update_checked(&current, info, |s| s.patch(patch, false))
-                    .is_err(),
-                "{key}"
-            );
+            let error = store
+                .update_checked(&current, info, |s| s.patch(patch, false))
+                .expect_err(key);
+            // #214: the window gets a stable code, not the English message.
+            assert_eq!(error_code(&error), code, "{key}: {error}");
             assert_eq!(*current.lock().unwrap(), initial);
             assert_eq!(fs::read(&store.path).unwrap(), original);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// #214: every refusal has a code the window maps to its own words; anything else is
+    /// "failed", which the window shows in general terms.
+    #[test]
+    fn refused_saves_carry_a_code_for_the_window() {
+        let dir = temp_dir("settings-codes");
+        let store = Store::new(dir.clone());
+        let initial = Settings::default();
+        store.save(&initial).unwrap();
+        let current = Mutex::new(initial);
+        let mut info = installed();
+        info.login_allowed = false;
+        let error = store
+            .update_checked(&current, info, |s| {
+                s.start_at_login = !s.start_at_login;
+                Ok(())
+            })
+            .unwrap_err();
+        assert_eq!(error_code(&error), "installed-only");
+        let info = installed();
+
+        crate::files::replace(&store.path, br#"{"enabled":"#).unwrap();
+        let error = store
+            .update_checked(&current, info, |_| Ok(()))
+            .unwrap_err();
+        assert_eq!(error_code(&error), "pending-edit");
+        assert!(store.reload(&current, info).is_err());
+        let error = store
+            .update_checked(&current, info, |_| Ok(()))
+            .unwrap_err();
+        assert_eq!(error_code(&error), "fix-file");
+        // The settings file banner still gets the detail.
+        assert_eq!(
+            error.to_string(),
+            "Fix the invalid edit in settings.json before saving."
+        );
+        assert_eq!(error_code(&io::Error::other("disk full")), "failed");
+
+        let window = include_str!("../../src/settingsError.ts");
+        for refusal in Refusal::ALL {
+            assert!(
+                window.contains(&format!("\"{}\":", refusal.code())),
+                "{refusal:?} has no words in settingsError.ts"
+            );
         }
         fs::remove_dir_all(dir).unwrap();
     }

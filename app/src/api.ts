@@ -32,8 +32,11 @@ export async function getSettings(): Promise<Settings> {
 export async function setSettings(settings: Partial<Settings>, removed: string[] = []): Promise<Settings> {
   if (inTauri) return invoke<Settings>("set_settings", { settings, removed });
   const { wordSources: _ignored, ...patch } = structuredClone(settings);
-  // Like settings.rs, so the preview shows a refused save (and the window's reload) too.
-  if (patch.userRules && !rulesFit(patch.userRules)) throw new Error("Invalid value or limit exceeded for userRules.");
+  // Like settings.rs, so the preview shows a refused save (and the window's reload) too. The app
+  // fails with a code (settingsError.ts); `?saveError=<code>` fails every save with one.
+  if (patch.userRules && !rulesFit(patch.userRules)) throw "invalid";
+  const failWith = query().get("saveError");
+  if (failWith !== null) throw failWith;
   const next: Settings = { ...mock, ...patch };
   if (patch.personalWords) {
     // Mirrors the app: kept words keep their source, new ones are added by you.
