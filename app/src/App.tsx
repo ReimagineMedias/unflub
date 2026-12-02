@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { readableAccent, systemTourKeyAccent } from "./accentContrast";
+import { readableAccent, systemActionAccent, systemTourKeyAccent } from "./accentContrast";
 import {
   answerCrashReport, appInfo, appVersion, checkForUpdates, crashReportPending, dismissMessage, getSettings, inTauri,
   inputInterference, onInputInterference, onPauseControls, pauseControls, resumeAutocorrect, setPauseShortcut,
@@ -268,7 +268,7 @@ export default function App() {
       const dark = mode === "dark";
       const accent = look.accent ?? (dark ? "#60cdff" : "#005fb8");
       root.style.setProperty("--os-accent", accent);
-      root.style.setProperty("--os-action", readableAccent(accent, dark ? "#000000" : "#ffffff", dark ? 255 : 0, 5));
+      root.style.setProperty("--os-action", systemActionAccent(accent, dark));
       root.style.setProperty("--os-link", readableAccent(accent, dark ? "#606060" : "#9e9e9e", dark ? 255 : 0));
       root.style.setProperty("--os-tour-key", systemTourKeyAccent(accent, dark));
     }

@@ -68,6 +68,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* Invalid entries, in the "Undo?" pill's alert red. */
 [data-mode="light"] { --danger: #c0392b; }
 [data-mode="dark"] { --danger: #e06c5f; }
+/* The browser's grey placeholder is under 4.5:1 on several raised surfaces; muted text passes on all of them. */
+::placeholder { color: var(--muted); opacity: 1; }
 /* Focus rings are 3:1 against the page: the accent in dark themes, the ink in the light ones. */
 :focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
 
@@ -300,9 +302,10 @@ button.link { border: 0; padding: 0; background: none; color: var(--link, var(--
 .practice textarea { width: 100%; resize: none; padding: 14px 16px; border: 0; border-radius: 12px; background: var(--raised);
   box-shadow: inset 0 0 0 1px var(--line); font: 17px/1.6 var(--font); user-select: text; }
 .practice textarea:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--focus, var(--accent)); }
-/* Keep the tour keycap's contrast independent of what is behind the pill. */
+/* Keep the tour keycap's contrast independent of what is behind the pill. The raw OS accent is too
+   dark on the System pill, so every System pill (tour and Appearance preview) uses the readable shade. */
 [data-theme="system"] .practice .pill.show { opacity: 1; }
-[data-theme="system"] .practice .pill kbd { color: var(--os-tour-key, var(--pill-ink)); }
+[data-theme="system"] .pill kbd { color: var(--os-tour-key, var(--pill-ink)); }
 .tour-note { margin: 14px 0 0; color: var(--muted); min-height: 1.5em; }
 .tour-note.good { color: var(--ink); font-weight: 600; display: flex; align-items: center; gap: 10px; }
 .tour-note-slot { min-height: 2.4em; }
