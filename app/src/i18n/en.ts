@@ -169,7 +169,7 @@ export const en = {
 
   // Apps
   "apps.title": "Apps",
-  "apps.lead": "unflub stays off in these apps. Password fields are always skipped.",
+  "apps.lead": "unflub stays off in these apps. It also skips the password fields Windows can see.",
   "apps.never": "Never fix in",
   "apps.never.hint": "Use the program's .exe file name. Some Microsoft Store apps run in a shared Windows process and can't be excluded individually.",
   "apps.invalid": "Enter a file name ending in .exe, like code.exe.",
