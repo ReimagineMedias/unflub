@@ -28,7 +28,8 @@ pub const MENU_SETTINGS: &str = "Settings…";
 pub const MENU_TOUR: &str = "Take the tour";
 pub const MENU_SUPPORT: &str = "Support unflub";
 pub const MENU_STAR: &str = "Star on GitHub";
-pub const MENU_UPDATE_ERROR: &str = "Update error…";
+/// The install failed; the row opens About, which offers Try again.
+pub const MENU_UPDATE_ERROR: &str = "Update didn't install. Try again…";
 pub const MENU_INSTALLING: &str = "Installing update…";
 pub const MENU_QUIT_UPDATE: &str = "Quit and update";
 pub const MENU_QUIT: &str = "Quit unflub";
@@ -64,6 +65,14 @@ pub fn menu_message(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_update_row_says_what_to_do() {
+        assert!(
+            MENU_UPDATE_ERROR.contains("Try again"),
+            "{MENU_UPDATE_ERROR}"
+        );
+    }
 
     #[test]
     fn long_messages_are_cut_at_a_word() {
