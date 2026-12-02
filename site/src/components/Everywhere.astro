@@ -238,6 +238,15 @@ const steps = [
 
     .head {
       gap: 6px;
+      animation: head-in linear both;
+    }
+
+    /* Blush text waits for the night: the heading fades in as the ground darkens (global.css .dusk), not on the
+       light grey before it. Opacity only, so reduced motion keeps it. Separate rule so the timeline is not folded
+       into the shorthand. */
+    .view .head {
+      animation-timeline: --rail;
+      animation-range: entry 35% entry 55%;
     }
 
     .head .lead {
@@ -312,6 +321,12 @@ const steps = [
       .track .cards {
         animation-name: slide-cut;
       }
+    }
+  }
+
+  @keyframes head-in {
+    from {
+      opacity: 0;
     }
   }
 

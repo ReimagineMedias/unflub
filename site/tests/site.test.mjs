@@ -263,6 +263,26 @@ test("reduced motion keeps the same page: pins, night and scenes are not gated o
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
 });
 
+test("text never sits on the wrong ground while the night fades in and out", () => {
+  const css = pages
+    .get("/")
+    .querySelectorAll("style")
+    .map((s) => s.textContent)
+    .join("\n");
+  // Inside the night, --ground is the night, so ink-on-ground pairs (the active Undo step) stay readable.
+  assert.match(css, /\.night\{[^}]*--ground:var\(--night\)/, ".night sets its own ground");
+  // The dark close-up fades out as it leaves; the blush heading fades in with the night; Settings with the day.
+  assert.match(css, /\.frame[^{]*\{animation-name:out;animation-range:exit/, "close-up fades as it leaves");
+  assert.match(css, /\.head[^{]*\{animation-timeline:--rail;animation-range:entry/, "Everywhere heading waits for the night");
+  assert.match(css, /#settings \.section-head\{animation-timeline:--story;animation-range:exit/, "Settings heading waits for day");
+  // The nav flips over a short band, never the whole 40% fade, so it doesn't linger half way.
+  const nav = css.match(/\.site-header[^{]*\.night[^{]*\{animation-timeline:--story,--story;animation-range:([^}]*)\}/);
+  assert.ok(nav, "night nav has its scroll ranges");
+  for (const [, a, b] of nav[1].matchAll(/(?:entry|exit) (\d+)% (?:entry|exit) (\d+)%/g)) {
+    assert.ok(Number(b) - Number(a) <= 10, `nav flip band ${a}%-${b}% is too wide`);
+  }
+});
+
 test("vercel.json serves dist with trailing slashes and the production headers", () => {
   const cfg = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
   assert.equal(cfg.outputDirectory, "dist");

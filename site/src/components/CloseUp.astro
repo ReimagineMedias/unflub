@@ -136,7 +136,8 @@ const postChars = [...post].map((c, k) => ({ c, s: 76 + k * 0.9 }));
     .word,
     .dim,
     .title,
-    .hint {
+    .hint,
+    .frame {
       animation-timing-function: linear;
       animation-fill-mode: both;
       animation-timeline: --close;
@@ -150,6 +151,13 @@ const postChars = [...post].map((c, k) => ({ c, s: 76 + k * 0.9 }));
     .fixd {
       animation-name: in;
       animation-range: contain 31% contain 32%;
+    }
+
+    /* The scene fades as it leaves, before the night comes up behind it, so its dark text never sits on dark
+       ground. Opacity only, so reduced motion keeps it. */
+    .frame {
+      animation-name: out;
+      animation-range: exit 0% exit 26%;
     }
 
     @media (prefers-reduced-motion: reduce) {

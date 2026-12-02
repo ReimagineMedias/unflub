@@ -52,6 +52,7 @@
 
 /* The night stretch: near-black ground (a fixed layer fades in behind it), blush text, the lighter rose. */
 .night {
+  --ground: var(--night);
   --ink: var(--paper);
   --muted: #b8a19b;
   --accent: var(--rose-on-dark);
@@ -467,6 +468,22 @@ html.is-night .dusk {
     animation-range:
       entry 15% entry 55%,
       exit 25% exit 60%;
+  }
+
+  /* The section after the night is dark text, so it waits for daylight: it fades in as the ground clears. */
+  #settings .section-head {
+    animation: dawn linear both;
+  }
+
+  body #settings .section-head {
+    animation-timeline: --story;
+    animation-range: exit 40% exit 62%;
+  }
+}
+
+@keyframes dawn {
+  from {
+    opacity: 0;
   }
 }
 
