@@ -323,6 +323,8 @@ button.link { border: 0; padding: 0; background: none; color: var(--link, var(--
 @media (max-width: 760px) {
   main { padding-inline: 24px; }
   .seg button { padding-inline: 7px; }
+  /* Restart now and Later stack, so the release notes beside them keep a readable width. */
+  .update-row .actions { flex-direction: column; align-items: stretch; }
 }
 
 @media (forced-colors: active) {

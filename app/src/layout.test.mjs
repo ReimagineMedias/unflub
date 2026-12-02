@@ -4,18 +4,45 @@ import { test } from "node:test";
 
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-/** Declarations of every rule whose selector list names `selector`, later rules winning. */
-function declarations(selector) {
+/** Splits the stylesheet into rules, each tagged with the at-rule prelude it sits in ("" at the top level). */
+function rules(text, within = "") {
+  const found = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "}") start = i + 1;
+    if (text[i] !== "{") continue;
+    const head = text.slice(start, i).trim();
+    let depth = 1, end = i + 1;
+    for (; end < text.length && depth > 0; end++) depth += text[end] === "{" ? 1 : text[end] === "}" ? -1 : 0;
+    const body = text.slice(i + 1, end - 1);
+    if (head.startsWith("@")) found.push(...rules(body, head));
+    else found.push({ within, selectors: head.split(",").map((s) => s.trim()), body });
+    i = end - 1;
+    start = end;
+  }
+  return found;
+}
+const parsed = rules(css);
+
+/** Declarations of every rule whose selector list names `selector`, later rules winning. Only
+ * top-level rules count unless `within` names an at-rule prelude, e.g. "@media (max-width: 760px)". */
+function declarations(selector, within = "") {
   const found = {};
-  for (const [, selectors, body] of css.matchAll(/([^{}]+){([^{}]*)}/g)) {
-    if (!selectors.split(",").map((s) => s.trim()).includes(selector)) continue;
-    for (const declaration of body.split(";")) {
+  for (const rule of parsed) {
+    if (rule.within !== within || !rule.selectors.includes(selector)) continue;
+    for (const declaration of rule.body.split(";")) {
       const at = declaration.indexOf(":");
       if (at > 0) found[declaration.slice(0, at).trim()] = declaration.slice(at + 1).trim();
     }
   }
   return found;
 }
+
+test("rules inside a media query don't count as top-level ones", () => {
+  assert.equal(declarations(".update-row .actions")["flex-direction"], undefined);
+  assert.equal(declarations(".update-row .actions", "@media (max-width: 760px)")["flex-direction"], "column");
+  assert.equal(declarations(".switch", "@media (forced-colors: active)")["forced-color-adjust"], "none");
+});
 
 // #201: `.sr-only` is absolutely positioned. Without a positioned scroll container it lands below
 // the page and the whole window scrolls, cutting off the sidebar.
@@ -38,7 +65,9 @@ test("native controls follow the light or dark mode", () => {
 // #203: at 680x520 a fixed-width slider squeezed hints to one word per line, and tags split.
 test("row labels keep room beside sliders, and tags stay on one line", () => {
   assert.notEqual(declarations(".row .label")["min-width"] ?? "0", "0");
-  assert.equal(declarations(".slider")["min-width"] === "240px", false);
+  assert.equal(declarations(".slider").flex, "0 1 240px");
+  assert.equal(declarations(".slider")["min-width"], "9rem");
+  assert.equal(declarations(".slider input")["min-width"], "0");
   assert.equal(declarations(".tag")["white-space"], "nowrap");
   assert.equal(declarations(".btn")["white-space"], "nowrap");
 });
@@ -81,4 +110,9 @@ test("the struck word on the Undo? pill reads at 4.5:1", () => {
 test("a segment beside its label keeps its width", () => {
   assert.equal(declarations(".row > .seg-group").flex, "none");
   assert.equal(declarations(".row:has(> .seg-group) > .label")["min-width"], "0");
+});
+
+// At 680 px, Restart now and Later side by side squeezed the release notes to a few words a line.
+test("update buttons stack at the smallest window size", () => {
+  assert.equal(declarations(".update-row .actions", "@media (max-width: 760px)")["flex-direction"], "column");
 });
