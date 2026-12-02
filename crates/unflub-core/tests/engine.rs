@@ -908,6 +908,36 @@ fn leading_quote_stays_put() {
     assert_eq!(t.text, "'the ");
 }
 
+/// #106: a word in single quotes is fixed, and both quotes stay as typed.
+#[test]
+fn single_quoted_words_are_fixed() {
+    let mut t = Typist::bundled();
+    assert_eq!(
+        t.type_str("say 'recieve' and 'teh'. or \u{2018}becuase\u{2019} "),
+        "say 'receive' and 'the'. or \u{2018}because\u{2019} "
+    );
+    // The fix and its undo keep the closing quote.
+    let mut t = Typist::new(Config {
+        undo_mode: UndoMode::Once,
+        ..config()
+    });
+    t.type_str("say 'recieve'");
+    let Action::Replace(r) = t.key(Key::Boundary(' ')) else {
+        panic!("no fix")
+    };
+    assert_eq!((r.delete, r.insert.as_str()), (8, "receive' "));
+    assert_eq!(
+        (r.original.as_str(), r.corrected.as_str()),
+        ("recieve", "receive")
+    );
+    assert!(matches!(t.key(Key::Backspace), Action::Undo(_)));
+    assert_eq!(t.text, "say 'recieve' ");
+    // Without an opening quote, a trailing one is a plural possessive: left alone as before.
+    let mut t = Typist::bundled();
+    let text = "the dogs' bowls and the dgos' bowls ";
+    assert_eq!(t.type_str(text), text);
+}
+
 /// A system checker that only knows `known` and offers `fixes`.
 struct FakeChecker {
     known: Vec<&'static str>,

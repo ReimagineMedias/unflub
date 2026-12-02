@@ -650,6 +650,25 @@ impl Engine {
                 .chars(cur.start, cur.end)
                 .skip_while(|&c| !c.is_alphanumeric()),
         );
+        // A closing quote stays put too (`'recieve'`, #106), when the word opened with one.
+        // Without one, a trailing apostrophe is a plural possessive (`dogs'`).
+        let is_quote = |c: char| matches!(c, '\'' | '\u{2019}');
+        let opened = self
+            .session
+            .chars(cur.start, cur.end)
+            .next()
+            .is_some_and(is_quote)
+            || (cur.start > cur.token_start
+                && self.session.chars(cur.start - 1, cur.start).next() == Some('\u{2018}'));
+        let kept = self.word.trim_end_matches(is_quote).len();
+        let joined: String;
+        let tail = if opened && kept < self.word.len() {
+            joined = [&self.word[kept..], tail].concat();
+            self.word.truncate(kept);
+            joined.as_str()
+        } else {
+            tail
+        };
         let word = self.word.as_str();
         if !word.chars().last().is_some_and(char::is_alphanumeric) {
             return None;

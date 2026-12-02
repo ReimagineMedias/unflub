@@ -23,9 +23,14 @@ Repo is private until v0.1, then flipped public.
   `src/rank.rs` (`TUNING`) and `src/distance.rs`; after changing them run
   `cargo test --release -p unflub-core --test corpus -- --nocapture` (owner corpus 23/25, common typos 108/111 since
   2026-11-25), `cargo run --release -p unflub-core --example bench` and the quality gate
-  `cargo run --release -p unflub-core --example quality -- --check perf/limits.toml` (5.7 false fixes per 10k clean
-  words, 86.24 % exact, 1.54 % wrong since 2026-11-25; `--dump <dir>` lists every false fix). Its corpora in
+  `cargo run --release -p unflub-core --example quality -- --check perf/limits.toml` (4.9 false fixes per 10k clean
+  words, 86.24 % exact, 1.54 % wrong since 2026-12-02; `--dump <dir>` lists every false fix). Its corpora in
   `data/quality/` are LF with `-text` in .gitattributes: the lab's CRLF copies never split into paragraphs.
+  They hold no capitalised typo at a sentence start, so `TUNING.title_at_start` (#35) is measured only by the owner
+  corpus: `Couls` -> `Could` is lost from 1.5 up.
+- Shortcuts (#52) match the whole whitespace-delimited token, ignoring case, before any code-skip rule except
+  backticks. A trigger must end in a word character (`is_word_char`); the editor, the import preview and the app's
+  import check refuse others, since they can never fire.
 - Engine word lists (2026-11-25): `misspellings.txt` (typo and fix, taken before ranking, never a known word: the
   place for a typo a frequent neighbour wins), `protected_words.txt` (shorthand, brands, lowercase names: never
   corrected or suggested), and words from `extra_words`/`tech_words`/`spelling_variants` are "curated": never
