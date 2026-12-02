@@ -219,6 +219,9 @@ pub const MAX_APP_CHARS: usize = 260;
 pub const MAX_PERSONAL_WORDS: usize = 5000;
 pub const MAX_USER_RULES: usize = 1000;
 pub const MAX_EXCLUDED_APPS: usize = 500;
+/// The top of the "Shortest word to fix" slider in `App.tsx`; a larger value in the file
+/// loads as this.
+const MAX_MIN_WORD_LEN: usize = 6;
 
 /// `text` is 1 to `max` characters with no control characters (`allow` excepted).
 pub(crate) fn fits(text: &str, max: usize, allow: &[char]) -> bool {
@@ -362,7 +365,7 @@ impl Settings {
         self.confidence = self.confidence.clamp(0.0, 1.0);
         self.pill_opacity = self.pill_opacity.clamp(0.3, 1.0);
         self.pill_duration_ms = self.pill_duration_ms.clamp(300, 5000);
-        self.min_word_len = self.min_word_len.clamp(1, 12);
+        self.min_word_len = self.min_word_len.clamp(1, MAX_MIN_WORD_LEN);
         self.learn_after_undos = self.learn_after_undos.min(5);
         for app in &mut self.excluded_apps {
             *app = app.trim().to_lowercase();
@@ -1098,12 +1101,14 @@ mod tests {
         let s = Settings {
             confidence: 4.0,
             pill_opacity: 0.0,
+            min_word_len: 12,
             excluded_apps: vec![" Code.EXE ".into(), "".into()],
             ..Settings::default()
         }
         .sanitised();
         assert_eq!(s.confidence, 1.0);
         assert_eq!(s.pill_opacity, 0.3);
+        assert_eq!(s.min_word_len, MAX_MIN_WORD_LEN, "the slider's top");
         assert_eq!(s.excluded_apps, vec!["code.exe"]);
     }
 
@@ -1179,6 +1184,10 @@ mod tests {
             "export const LIMITS = {{ word: {MAX_WORD_CHARS}, replacement: {MAX_REPLACEMENT_CHARS}, app: {MAX_APP_CHARS}, words: {MAX_PERSONAL_WORDS}, rules: {MAX_USER_RULES} }} as const;"
         );
         assert!(types.contains(&want), "{want}");
+        let app = include_str!("../../src/App.tsx");
+        let slider =
+            format!("min={{1}} max={{{MAX_MIN_WORD_LEN}}} step={{1}} value={{s.minWordLen}}");
+        assert!(app.contains(&slider), "{slider}");
     }
 
     #[test]
