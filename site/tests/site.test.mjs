@@ -336,6 +336,13 @@ test("password copy promises only what Windows reports", () => {
   assert.match(proseOf(pages.get("/privacy/")), /skips the password fields Windows reports as password fields/);
 });
 
+test("the site says unflub fixes English for now, and how to get past SmartScreen", () => {
+  assert.match(proseOf(pages.get("/")), /unflub fixes English for now\./, "hero or FAQ");
+  const download = proseOf(pages.get("/download/"));
+  assert.match(download, /unflub fixes English for now\./);
+  assert.match(download, /Windows may show a SmartScreen warning because the installer isn't signed yet\. Choose More info, then Run anyway\./);
+});
+
 test("the privacy page lists the report the app sends, no more and no less", () => {
   // app/src-tauri/src/usage.rs: the envelope is version, target ("windows") and period; no channel or
   // processor; no shortcut counter; Windows 11 21H2 has its own bucket; spell check and typing are p99 only.
