@@ -3,6 +3,7 @@ import { openExternal } from "./api";
 import { t } from "./i18n";
 import type { ExternalUrl } from "./links";
 import type { PowerState } from "./powerState";
+import { isRuleTarget } from "./dictionary";
 import { LIMITS } from "./types";
 
 export function Logo({ className }: { className?: string }) {
@@ -260,6 +261,24 @@ function RuleTrigger({ value, onRename }: { value: string; onRename: (typed: str
   );
 }
 
+/** What a shortcut becomes, saved as you type but never blank: a cleared field keeps the saved text
+ * until you type more, and gets it back if you leave it blank (#213). */
+function RuleTarget({ value, onType, onCommit }: { value: string; onType: (typed: string) => void; onCommit?: () => void }) {
+  const [draft, setDraft] = useState<{ from: string; typed: string } | null>(null);
+  return (
+    <input value={draft?.from === value ? draft.typed : value} aria-label={t("dictionary.shortcuts.becomes")} maxLength={LIMITS.replacement} spellCheck={false}
+      onChange={(e) => {
+        const typed = e.currentTarget.value;
+        setDraft({ from: value, typed });
+        if (isRuleTarget(typed)) onType(typed);
+      }}
+      onBlur={() => {
+        setDraft(null);
+        onCommit?.();
+      }} />
+  );
+}
+
 /** `onChange`'s `typing` is true while a shortcut is being edited in place; `onCommit` runs when
  * that field loses focus. */
 export function RuleList({ rules, onChange, onCommit }: {
@@ -286,7 +305,7 @@ export function RuleList({ rules, onChange, onCommit }: {
             onChange(rules.map((r, j) => (j === i ? [typed, r[1]] : r)));
           }} />
           <span className="arrow">→</span>
-          <input value={to} aria-label={t("dictionary.shortcuts.becomes")} maxLength={LIMITS.replacement} spellCheck={false} onBlur={onCommit} onChange={(e) => onChange(rules.map((r, j) => (j === i ? [r[0], e.target.value] : r)), true)} />
+          <RuleTarget value={to} onCommit={onCommit} onType={(typed) => onChange(rules.map((r, j) => (j === i ? [r[0], typed] : r)), true)} />
           <button className="icon-btn" aria-label={t("common.remove", { item: f })} onClick={() => onChange(rules.filter((_, j) => j !== i))}>
             <X />
           </button>

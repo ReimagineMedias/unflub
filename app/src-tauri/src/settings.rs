@@ -220,9 +220,10 @@ pub const MAX_PERSONAL_WORDS: usize = 5000;
 pub const MAX_USER_RULES: usize = 1000;
 pub const MAX_EXCLUDED_APPS: usize = 500;
 
-/// `text` is 1 to `max` characters with no control characters (`allow` excepted).
+/// `text` is 1 to `max` characters, not only whitespace, with no control characters (`allow`
+/// excepted).
 pub(crate) fn fits(text: &str, max: usize, allow: &[char]) -> bool {
-    !text.is_empty()
+    !text.trim().is_empty()
         && text.chars().count() <= max
         && !text.chars().any(|c| c.is_control() && !allow.contains(&c))
 }
@@ -969,6 +970,9 @@ mod tests {
                 serde_json::json!(["a".repeat(MAX_WORD_CHARS + 1)]),
             ),
             ("personalWords", serde_json::json!(["two words"])),
+            ("userRules", serde_json::json!([["omw", ""]])),
+            ("userRules", serde_json::json!([["omw", " \n\t "]])),
+            ("userRules", serde_json::json!([["   ", "on my way"]])),
             ("excludedApps", serde_json::json!(["C:\\bad.exe"])),
             ("pillDurationMs", serde_json::json!(299)),
             ("pauseShortcut", serde_json::json!("Ctrl+A")),
@@ -1163,12 +1167,17 @@ mod tests {
                 ("omw".into(), "on my way".into()),
                 ("addr".into(), "1 Main St\nOttawa".into()),
                 ("big".into(), "y".repeat(MAX_REPLACEMENT_CHARS + 1)),
+                ("blank".into(), " \n ".into()),
             ],
             ..Settings::default()
         }
         .sanitised();
         assert_eq!(s.personal_words, ["rmgn"], "a 5 MB word is dropped");
-        assert_eq!(s.user_rules.len(), 2);
+        assert_eq!(
+            s.user_rules.len(),
+            2,
+            "too long and blank targets are dropped"
+        );
     }
 
     /// The window's input limits match these.
