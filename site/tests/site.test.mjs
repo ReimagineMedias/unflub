@@ -336,6 +336,25 @@ test("password copy promises only what Windows reports", () => {
   assert.match(proseOf(pages.get("/privacy/")), /skips the password fields Windows reports as password fields/);
 });
 
+test("the settings demo is built from the app's own strings", async () => {
+  const { en } = await import("../../app/src/i18n/en.ts");
+  const { SITE: site } = await import("../src/data/site.ts");
+  const strings = new Set(Object.values(en));
+  const demo = pages.get("/").querySelector("[data-settings]");
+  assert.ok(demo, "the settings demo is on the home page");
+  const nav = demo.querySelectorAll("[data-page]").map((b) => b.text.trim());
+  assert.deepEqual(nav, ["general", "correction", "appearance", "apps", "dictionary", "stats", "privacy", "about"].map((p) => en[`nav.${p}`]));
+  const engines = demo.querySelectorAll("[data-engine] button").map((b) => b.text.trim());
+  assert.deepEqual(engines, [en["correction.engine.careful"], en["correction.engine.balanced"], en["correction.engine.phone"]]);
+  // Every row label is an app string, so a switch the app doesn't have can't appear.
+  for (const label of demo.querySelectorAll(".label > span")) {
+    const text = label.text.trim();
+    if (text === `unflub ${site.version}`) continue;
+    assert.ok(strings.has(text), `demo row "${text}" is not in app/src/i18n/en.ts`);
+  }
+  assert.ok(demo.text.includes(`unflub ${site.version}`), "About shows SITE.version");
+});
+
 test("the site says unflub fixes English for now, and how to get past SmartScreen", () => {
   assert.match(proseOf(pages.get("/")), /unflub fixes English for now\./, "hero or FAQ");
   const download = proseOf(pages.get("/download/"));

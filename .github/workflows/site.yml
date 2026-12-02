@@ -11,11 +11,14 @@ on:
   pull_request:
     paths:
       - "site/**"
+      # The settings demo reads the app's strings at build time.
+      - "app/src/i18n/en.ts"
       - ".github/workflows/site.yml"
   push:
     branches: [main]
     paths:
       - "site/**"
+      - "app/src/i18n/en.ts"
       - ".github/workflows/site.yml"
 
 concurrency:
