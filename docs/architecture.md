@@ -381,7 +381,7 @@ Releases; the only thing unflub posts is usage stats to api.rmgn.net (contract:
   `min_version`, rollout) runs in the app; the release's Tauri file must name the installer URL
   and signature in the manifest, and the installer must match its SHA-256 and size.
 - **Remote flags only take away.** The manifest's flags (`pill_enabled`, `uia_caret`,
-  `stats_enabled`, `min_check_interval_h`) can switch a feature off or make a limit stricter,
+  `announce_enabled`, `stats_enabled`, `min_check_interval_h`) can switch a feature off or make a limit stricter,
   never turn on what the user or a policy turned off. Each consumer ANDs the flag with its own
   setting (`remote.rs` tests every combination). Its optional message shows as a row in About
   and in the tray.
