@@ -22,7 +22,8 @@ import "../styles/scenes.css";
     justify-items: center;
     text-align: center;
     gap: 24px;
-    padding-block: clamp(96px, 16vw, 200px);
+    /* Clear of the fixed nav on a phone too. */
+    padding-block: calc(var(--header) + clamp(24px, 10vw, 120px)) clamp(96px, 16vw, 200px);
   }
 
   .line {

@@ -325,6 +325,23 @@ test("links and path chips keep the space before them", () => {
   }
 });
 
+test("subpages keep muted leads, clear the nav and hold the comparison table's first column", () => {
+  const css = (path) =>
+    pages
+      .get(path)
+      .querySelectorAll("style")
+      .map((s) => s.textContent)
+      .join("\n");
+  // Body text in .prose never overrides the muted colour of a lead or a small note.
+  assert.doesNotMatch(css("/terms/"), /\.prose p,\.prose li\{color/, ".prose p beats .lead");
+  assert.match(css("/terms/"), /\.prose :is\(p,li\):not\(\.lead,\.small\)/);
+  // The 404 starts below the fixed nav.
+  const html404 = readFileSync(new URL("404.html", dist), "utf8");
+  assert.match(html404, /\.nf[^{]*\{[^}]*padding-block:calc\(var\(--header\)/, "404 clears the nav");
+  // The comparison's first header cell is sticky like the tool names, so scrolled headers slide under it.
+  assert.match(css("/alternatives/"), /thead[^{]*:first-child\{[^}]*position:sticky/, "sticky corner cell");
+});
+
 test("vercel.json serves dist with trailing slashes and the production headers", () => {
   const cfg = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
   assert.equal(cfg.outputDirectory, "dist");
