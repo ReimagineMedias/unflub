@@ -505,13 +505,30 @@ html.is-night .dusk {
   }
 }
 
-/* Turnstile's check, shown only when Cloudflare needs the visitor to interact before a download. */
-.human-check {
+/* The download dock: the status line sits above Turnstile's check when both show, never under it. */
+.dl-dock {
   position: fixed;
   left: 50%;
   bottom: 24px;
   z-index: 70;
   translate: -50% 0;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  width: min(520px, 100vw - 32px);
+  pointer-events: none;
+}
+
+.dl-dock > * {
+  pointer-events: auto;
+}
+
+/* Turnstile's check, shown only when Cloudflare needs the visitor to interact before a download. Wide enough for
+   the 300 px widget and its actions on one line. */
+.human-check {
+  order: 1;
+  width: min(360px, 100%);
+  text-align: center;
   display: grid;
   gap: 12px;
   justify-items: center;
@@ -560,19 +577,17 @@ html.is-night .dusk {
 }
 
 .dl-status {
-  position: fixed;
-  left: 50%;
-  bottom: 24px;
-  z-index: 69;
-  translate: -50% 0;
-  max-width: min(520px, 100% - 32px);
+  max-width: 100%;
   padding: 12px 18px;
   border-radius: 18px;
   background: var(--espresso);
   color: var(--paper);
   font-size: 0.9375rem;
   text-align: center;
-  box-shadow: 0 16px 40px -12px rgba(45, 25, 22, 0.5);
+  /* A hairline ring, so the toast still reads over the dark download card. */
+  box-shadow:
+    0 0 0 1px rgba(242, 230, 227, 0.18),
+    0 16px 40px -12px rgba(45, 25, 22, 0.5);
 }
 
 .dl-status:empty {

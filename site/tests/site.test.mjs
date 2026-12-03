@@ -302,6 +302,18 @@ test("the pinned story scenes fit a phone screen", () => {
   assert.match(typer, /closest\("\.win"\)/, "placePill clamps to the window");
 });
 
+test("download layout: the Windows card keeps its button and the check never covers its status", () => {
+  // Mac and Linux visitors may want unflub for another PC: the Windows card's button is never relabelled.
+  const card = pages.get("/download/").querySelector("[data-dl-keep]");
+  assert.ok(card?.querySelector("a[data-dl]"), "the Windows card's button sits under [data-dl-keep]");
+  const os = readFileSync(new URL("../src/scripts/os.ts", import.meta.url), "utf8");
+  assert.match(os, /closest\("\[data-dl-keep\]"\)/, "os.ts skips kept buttons");
+  assert.match(os, /Coming soon for \$\{name\}`, "Get unflub", true\)/, "Mac and Linux keep the Windows card");
+  // The check panel and the status line share one dock, so the status stacks above the panel.
+  const dock = pages.get("/").querySelector(".dl-dock");
+  assert.ok(dock?.querySelector("[data-human-check]") && dock.querySelector("[data-dl-status]"), "one download dock");
+});
+
 test("vercel.json serves dist with trailing slashes and the production headers", () => {
   const cfg = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
   assert.equal(cfg.outputDirectory, "dist");
