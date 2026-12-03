@@ -314,6 +314,17 @@ test("download layout: the Windows card keeps its button and the check never cov
   assert.ok(dock?.querySelector("[data-human-check]") && dock.querySelector("[data-dl-status]"), "one download dock");
 });
 
+test("links and path chips keep the space before them", () => {
+  // Astro drops the line break between a text line and an inline element that starts the next line, so "what" and
+  // <a>unflub</a> render as "whatunflub". End such a line with {" "}.
+  for (const [path, doc] of pages) {
+    const html = doc.querySelector("main")?.innerHTML ?? "";
+    for (const m of html.matchAll(/[\p{L}\d,.;:!?](?:<(?:a|strong|em)\b|<span class="path")[^>]*>[^<]{0,24}/gu)) {
+      assert.fail(`${path}: "${m[0].replace(/<[^>]*>/g, "")}" is glued to the word before it`);
+    }
+  }
+});
+
 test("vercel.json serves dist with trailing slashes and the production headers", () => {
   const cfg = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
   assert.equal(cfg.outputDirectory, "dist");
