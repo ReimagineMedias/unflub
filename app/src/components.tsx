@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { openExternal } from "./api";
 import { t } from "./i18n";
-import { hasShortcut } from "./dictionary";
+import { hasShortcut, renameShortcut } from "./dictionary";
 import { focusAfterRemoval, segmentTarget } from "./keyboard";
 import { barClass } from "./layout";
 import type { ExternalUrl } from "./links";
@@ -350,8 +350,8 @@ export function RuleList({ rules, onChange, onCommit }: {
       {rules.map(([f, to], i) => (
         <div className="rule" key={i}>
           <RuleTrigger value={f} onRename={(typed) => {
-            if (rules.some(([other], j) => j !== i && other.toLowerCase() === typed.toLowerCase())) return;
-            onChange(rules.map((r, j) => (j === i ? [typed, r[1]] : r)));
+            const renamed = renameShortcut(rules, i, typed);
+            if (renamed) onChange(renamed);
           }} />
           <span className="arrow">→</span>
           <RuleTarget value={to} onCommit={onCommit} onType={(typed) => onChange(rules.map((r, j) => (j === i ? [r[0], typed] : r)), true)} />
