@@ -87,9 +87,11 @@ if (app) {
   const field = app.querySelector<HTMLElement>(".preview .field");
   const clock = field ? new Clock(field) : null;
   const typer = field && clock && !reducedMotion() ? new Typer(field, clock, { pill: "underline-capsule", pace: 0.9 }) : null;
-  // The buttons respond even when the preview stays still.
+  // The buttons respond even when the preview stays still: with reduced motion the finished frame takes the style.
+  const preview = field?.closest<HTMLElement>(".preview");
   segmented(app.querySelector("[data-pill-style]"), (v) => {
     if (typer) typer.opts.pill = v as PillStyle;
+    if (preview) preview.dataset["pillStyle"] = v;
   });
   if (field && clock && typer) {
     const control = new DemoControl(clock, document.querySelector<HTMLButtonElement>('[data-demo-toggle="settings"]'));

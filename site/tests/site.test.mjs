@@ -369,6 +369,21 @@ test("polish: readable keycap and line numbers, FAQ hover, a soft chat edge, dis
   assert.equal(new Set(names).size, names.length, `duplicate link names: ${names.join(" | ")}`);
 });
 
+test("settings demo: the Show buttons work with reduced motion, and dark mode is dark all through", () => {
+  const css = pages
+    .get("/")
+    .querySelectorAll("style")
+    .map((s) => s.textContent)
+    .join("\n");
+  // With reduced motion nothing types, so the still preview takes the picked style.
+  const script = readFileSync(new URL("../src/scripts/settings.ts", import.meta.url), "utf8");
+  assert.match(script, /preview\.dataset\["pillStyle"\] = v/, "the buttons set the still preview's style");
+  assert.match(css, /\.preview[^{,]*\[data-pill-style=underline\] \.pill\.static/, "Underline hides the still capsule");
+  // Dark mode: a dark title bar and dark scrollbars.
+  assert.match(css, /settings-win:has\(\.app\[data-mode=dark\]\)[^{]*\{[^}]*--win-chrome:#202020/, "dark title bar");
+  assert.match(css, /\.app[^{,]*\[data-mode=dark\]\{color-scheme:dark\}/, "dark scrollbars");
+});
+
 test("vercel.json serves dist with trailing slashes and the production headers", () => {
   const cfg = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
   assert.equal(cfg.outputDirectory, "dist");
