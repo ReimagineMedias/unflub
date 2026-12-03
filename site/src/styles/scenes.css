@@ -1,7 +1,7 @@
 /* App windows the demos play in, and the correction pill.
    The pill follows crates/unflub-windows/src/overlay.rs: espresso capsule, struck-through original at 55%,
-   semibold fix, keycap tinted with #E0A595 at 16%, 2px rose underline with round ends. One difference: the
-   keycap text (--keycap, #E8B4A6) is lighter than the app's #E0A595, so its small text reads at 5.0:1. */
+   semibold fix, keycap tinted with #E0A595 at 16%, 2px rose underline with round ends. The keycap text
+   (--keycap, #E8B4A6) is lighter than its tint, as in the app, so its small text reads at 5.0:1 or better. */
 
 .win {
   --win: #ffffff;

@@ -9,7 +9,7 @@
 [data-theme="unflub"][data-mode="light"] {
   --bg: #f2e6e3; --surface: #fbf5f3; --raised: #ffffff; --ink: #2d1916; --muted: #79453a;
   --accent: #945345; --accent-ink: #fbf5f3; --line: rgba(45, 25, 22, 0.11); --hover: rgba(45, 25, 22, 0.05);
-  --pill-bg: #2d1916; --pill-ink: #f2e6e3; --pill-key: #e0a595; --focus: var(--ink);
+  --pill-bg: #2d1916; --pill-ink: #f2e6e3; --pill-key: #e8b4a6; --focus: var(--ink);
 }
 [data-theme="unflub"][data-mode="dark"] {
   --bg: #2d1916; --surface: #3a231f; --raised: #452b26; --ink: #f2e6e3; --muted: #c9a59c;

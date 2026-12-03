@@ -519,7 +519,7 @@ const apps = ["windowsterminal.exe", "powershell.exe", "cmd.exe", "wsl.exe", "ke
   .app[data-theme="unflub"][data-mode="light"] {
     --bg: #f2e6e3; --surface: #fbf5f3; --raised: #ffffff; --ink: #2d1916; --muted: #79453a;
     --accent: #b06a5c; --accent-ink: #fbf5f3; --line: rgba(45, 25, 22, 0.11); --hover: rgba(45, 25, 22, 0.05);
-    --pill-bg: #2d1916; --pill-ink: #f2e6e3; --pill-key: #e0a595;
+    --pill-bg: #2d1916; --pill-ink: #f2e6e3; --pill-key: #e8b4a6; --pill-key-tint: #e0a595;
   }
   .app[data-theme="unflub"][data-mode="dark"] {
     --bg: #2d1916; --surface: #3a231f; --raised: #452b26; --ink: #f2e6e3; --muted: #c9a59c;
@@ -1065,7 +1065,7 @@ const apps = ["windowsterminal.exe", "powershell.exe", "cmd.exe", "wsl.exe", "ke
   }
 
   .preview :global(.pill kbd) {
-    background: color-mix(in srgb, var(--pill-key) 16%, transparent);
+    background: color-mix(in srgb, var(--pill-key-tint, var(--pill-key)) 16%, transparent);
   }
 
   .preview :global(.fx::after) {
