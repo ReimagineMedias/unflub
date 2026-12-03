@@ -183,7 +183,8 @@ main > h1 + .card { margin-top: 18px; }
 .rule .icon-btn { justify-self: center; }
 .rule .arrow { color: var(--muted); text-align: center; }
 .icon-btn { border: 0; background: none; cursor: pointer; width: 28px; height: 28px; border-radius: 8px; color: var(--muted); display: grid; place-items: center; }
-.icon-btn:hover { background: var(--hover); color: var(--ink); }
+.icon-btn:enabled:hover { background: var(--hover); color: var(--ink); }
+.icon-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* Advanced on Correction: a section title that folds, with a chevron that turns when open. */
 details.exact summary { display: flex; width: fit-content; align-items: center; gap: 8px; min-height: 24px; margin: 22px 0 8px; padding: 2px 0;

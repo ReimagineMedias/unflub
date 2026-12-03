@@ -30,7 +30,7 @@ export function PrivacyPage({ settings: s, info, update }: {
 
       <div className="section-title">{t("privacy.sharing")}</div>
       <div className="disclosure">
-        <p>{t("privacy.usage.lead")}</p>
+        <p>{t(s.shareUsageStats && !m?.disableUsageStats ? "privacy.usage.lead" : "privacy.usage.leadOff")}</p>
         <p className="muted">{t("privacy.usage.never")} {t("privacy.usage.why")}</p>
       </div>
       <div className="card">

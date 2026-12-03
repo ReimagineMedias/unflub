@@ -30,12 +30,14 @@ export function DictionaryPage({ settings, update, flush, onImported }: {
       <p className="lead">{t("dictionary.lead")}</p>
       <div className="card">
         <Row stack label={t("dictionary.words")} hint={t("dictionary.words.hint")}>
-          <div className="add">
-            <input type="search" value={search} onChange={(event) => setSearch(event.currentTarget.value)}
-              aria-label={t("dictionary.words.search")} placeholder={t("dictionary.words.search")} />
-          </div>
+          {words.length > 0 && (
+            <div className="add">
+              <input type="search" value={search} onChange={(event) => setSearch(event.currentTarget.value)}
+                aria-label={t("dictionary.words.search")} placeholder={t("dictionary.words.search")} />
+            </div>
+          )}
           <ChipList items={words} visibleItems={visible} describe={describe} onChange={(v) => update({ personalWords: v })}
-            placeholder={t("dictionary.words.placeholder")} empty={t(filter ? "dictionary.words.noMatches" : "dictionary.words.empty")}
+            placeholder={t("dictionary.words.placeholder")} empty={t(filter && words.length ? "dictionary.words.noMatches" : "dictionary.words.empty")}
             normalise={trimWord} single={t("dictionary.words.single")} maxLength={LIMITS.word * 2}
             validate={(value) => !isDictionaryToken(value) ? t("dictionary.words.invalid")
               : words.some((word) => wordKey(word) === wordKey(value)) ? t("dictionary.words.duplicate")
