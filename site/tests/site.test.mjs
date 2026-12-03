@@ -283,6 +283,25 @@ test("text never sits on the wrong ground while the night fades in and out", () 
   }
 });
 
+test("the pinned story scenes fit a phone screen", () => {
+  const css = pages
+    .get("/")
+    .querySelectorAll("style")
+    .map((s) => s.textContent)
+    .join("\n");
+  // A pinned view taller than a short screen starts under the nav instead of spilling off both ends.
+  assert.match(css, /\.view[^{]*\{[^}]*align-content:safe center/, "Everywhere view centres safely");
+  // Chat keeps its compose box: older messages scroll out of the top.
+  assert.match(css, /\.tc-msgs[^{]*\{(?=[^}]*min-height:0)(?=[^}]*overflow:hidden)/, "chat messages may shrink");
+  // A wrapped code line continues under the code, not under the line number.
+  assert.match(css, /\.ed-code[^{]*li[^{]*:before\{[^}]*position:absolute/, "line numbers sit in their own gutter");
+  // The close-up capsule hangs from the word's right edge on phones.
+  assert.match(css, /@media \(width<=760px\)\{[^@]*\.cap[^{]*\{[^}]*right:0/, "close-up capsule stays on screen");
+  // A search capsule wider than its field is kept inside the window.
+  const typer = readFileSync(new URL("../src/scripts/typer.ts", import.meta.url), "utf8");
+  assert.match(typer, /closest\("\.win"\)/, "placePill clamps to the window");
+});
+
 test("vercel.json serves dist with trailing slashes and the production headers", () => {
   const cfg = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
   assert.equal(cfg.outputDirectory, "dist");

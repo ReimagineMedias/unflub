@@ -292,7 +292,10 @@ export function placePill(field: HTMLElement, pill: HTMLElement, word: HTMLEleme
   const pw = pill.offsetWidth;
   const ph = pill.offsetHeight;
   const min = Number(field.dataset["pillMin"] ?? 0);
-  const x = Math.max(min, Math.min(left - 10, field.offsetWidth - pw));
+  let x = Math.max(min, Math.min(left - 10, field.offsetWidth - pw));
+  // A pill wider than its field (a search box on a phone) may hang past the field, but never past the window.
+  const win = field.closest(".win")?.getBoundingClientRect();
+  if (win) x = Math.max((win.left - f.left) / k + 8, Math.min(x, (win.right - f.left) / k - 8 - pw));
   const y = position === "above" ? top - ph - 5 : bottom + 7;
   pill.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
 }

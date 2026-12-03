@@ -231,7 +231,8 @@ const steps = [
       top: 0;
       height: 100svh;
       overflow: clip;
-      align-content: center;
+      /* Safe, so a view taller than a short screen starts under the nav instead of spilling off both ends. */
+      align-content: safe center;
       gap: clamp(14px, 3vh, 32px);
       padding-top: calc(var(--header) + 4px);
     }
@@ -408,8 +409,12 @@ const steps = [
     font-weight: 600;
   }
 
+  /* Older messages scroll out of the top, as in a real chat, so a short window always keeps the compose box. */
   .tc-msgs {
     flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    mask-image: linear-gradient(transparent, #000 22px);
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
@@ -606,14 +611,18 @@ const steps = [
     overflow: hidden;
   }
 
+  /* The line number sits in its own gutter, so a wrapped line continues under the code, not under the number. */
   .ed-code li {
+    position: relative;
+    min-height: 1.9em;
     counter-increment: ln;
-    padding-right: 16px;
+    padding: 0 16px 0 3.2em;
   }
 
   .ed-code li::before {
     content: counter(ln);
-    display: inline-block;
+    position: absolute;
+    left: 0;
     width: 3.2em;
     padding-right: 1.4em;
     text-align: right;
@@ -651,13 +660,46 @@ const steps = [
       --w: 86vw;
     }
 
+    /* Phones: heading, card and app tabs all fit one screen, down to 390x664. */
+    .app {
+      padding: 14px 12px 12px;
+    }
+
+    .app :global(.win) {
+      height: clamp(190px, 34svh, 290px);
+    }
+
+    figcaption {
+      margin-top: 10px;
+      line-height: 1.4;
+    }
+
+    figcaption b {
+      font-size: 1.0625rem;
+    }
+
+    figcaption span {
+      font-size: 0.875rem;
+    }
+
     .names button {
       padding: 8px 10px;
       font-size: 0.8125rem;
     }
 
     .ed-code {
-      font-size: 12px;
+      padding: 12px 0;
+      font-size: 10.5px;
+    }
+
+    .ed-code li {
+      padding-left: 2.6em;
+      padding-right: 10px;
+    }
+
+    .ed-code li::before {
+      width: 2.6em;
+      padding-right: 1em;
     }
 
     .mail-body {
