@@ -2,8 +2,8 @@ import { Fragment, type ReactNode } from "react";
 import { ExternalLink } from "./components";
 import { t } from "./i18n";
 import { isExternalUrl } from "./links";
+import { parseNotes } from "./notesFormat";
 
-const COMMIT_SUFFIX = /\s*\(\[[^\]\n]+\]\(https:\/\/github\.com\/ReimagineMedias\/unflub\/commit\/[a-f\d]+\/?\)\)/gi;
 const INLINE = /\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|[*_]([^*_\n]+)[*_]|`([^`\n]+)`/g;
 
 function inline(text: string): ReactNode[] {
@@ -24,38 +24,18 @@ function inline(text: string): ReactNode[] {
   return nodes;
 }
 
-const HEADING = /^(#{1,6})\s+(.+)$/;
-const BULLET = /^[-*+]\s+(.+)$/;
-const NUMBERED = /^\d+[.)]\s+(.+)$/;
-
 function blocks(notes: string) {
-  const lines = notes.replace(COMMIT_SUFFIX, "").trim().split(/\r?\n/).map((line) => line.trim());
-  const content: ReactNode[] = [];
-  for (let i = 0; i < lines.length;) {
-    const start = i;
-    const line = lines[i++];
-    if (!line) continue;
-    const heading = HEADING.exec(line);
-    if (heading) {
-      const Heading = heading[1].length <= 2 ? "h3" : "h4";
-      content.push(<Heading key={start}>{inline(heading[2])}</Heading>);
-      continue;
+  return parseNotes(notes).map((block) => {
+    if (block.kind === "heading") {
+      const Heading = block.level <= 2 ? "h3" : "h4";
+      return <Heading key={block.line}>{inline(block.text)}</Heading>;
     }
-    const pattern = BULLET.test(line) ? BULLET : NUMBERED.test(line) ? NUMBERED : null;
-    if (pattern) {
-      const List = pattern === BULLET ? "ul" : "ol";
-      const items = [line.replace(pattern, "$1")];
-      while (i < lines.length && pattern.test(lines[i])) items.push(lines[i++].replace(pattern, "$1"));
-      content.push(<List key={start}>{items.map((item, index) => <li key={index}>{inline(item)}</li>)}</List>);
-      continue;
+    if (block.kind === "list") {
+      const List = block.ordered ? "ol" : "ul";
+      return <List key={block.line}>{block.items.map((item, index) => <li key={index}>{inline(item)}</li>)}</List>;
     }
-    const paragraph = [line];
-    while (lines[i] && ![HEADING, BULLET, NUMBERED].some((pattern) => pattern.test(lines[i]))) {
-      paragraph.push(lines[i++]);
-    }
-    content.push(<p key={start}>{inline(paragraph.join(" "))}</p>);
-  }
-  return content;
+    return <p key={block.line}>{inline(block.text)}</p>;
+  });
 }
 
 /** Release notes are text with a small Markdown subset. React escapes everything else. */

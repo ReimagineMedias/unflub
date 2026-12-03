@@ -108,7 +108,8 @@ export async function appVersion(): Promise<string> {
 
 const mockUpdate = (): UpdateStatus => {
   const v = query().get("update");
-  const notes = [
+  // `?notes=` previews other notes, such as `node scripts/release-notes.mjs --app` output.
+  const notes = query().get("notes") ?? [
     "## Fixes",
     "- **Engine:** Fixes a crash when a window closes mid-word.",
     "- The pill follows the caret in more apps.",
