@@ -266,7 +266,7 @@ button.link { border: 0; padding: 0; background: none; color: var(--link, var(--
 .big small { color: var(--muted); font: 12px/1 var(--mono); }
 .big strong { font-size: 34px; line-height: 1.1; margin-top: 10px; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .big span { color: var(--muted); font-size: 12.5px; }
-.btn.clear { min-width: 160px; }
+.btn.clear { min-width: 7.5em; }
 .chart-card { padding: 14px 18px 16px; }
 .chart-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; font-weight: 600; }
 .chart-head small { color: var(--muted); font: 12px var(--mono); font-weight: 400; }
@@ -285,7 +285,8 @@ button.link { border: 0; padding: 0; background: none; color: var(--link, var(--
 .top-words li :is(s, .fix) { overflow-wrap: anywhere; }
 .top-words li :is(button, small) { justify-self: end; font-size: 12px; font-family: var(--font); text-align: right; }
 .top-words li .count { color: var(--muted); font-size: 12px; }
-.top-words li i { position: absolute; left: 18px; bottom: 3px; height: 2px; max-width: calc(100% - 36px); border-radius: 2px; background: color-mix(in srgb, var(--accent) 35%, transparent); }
+/* The bar spans the word and count columns only, so it never runs under the button. */
+.top-words li i { position: absolute; grid-column: 1 / -2; grid-row: 1; left: 0; bottom: -4px; height: 2px; max-width: 100%; border-radius: 2px; background: color-mix(in srgb, var(--accent) 35%, transparent); }
 
 /* Tour (first run, and from the tray or About) */
 .shell.single { grid-template-columns: 1fr; }

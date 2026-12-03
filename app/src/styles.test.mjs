@@ -33,3 +33,7 @@ test("selected segmented options are styled by aria-checked (radio buttons)", ()
   assert.ok(selectors.includes('.seg button[aria-checked="true"]'));
   assert.ok(!selectors.some((s) => s.startsWith(".seg button[aria-pressed")));
 });
+
+test("the top-words bar stops before the button column", () => {
+  assert.match(css, /\.top-words li i\s*\{[^}]*grid-column:\s*1 \/ -2/);
+});

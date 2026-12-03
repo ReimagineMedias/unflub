@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { barClass, pillLeft } from "./layout.ts";
 
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -115,4 +116,19 @@ test("a segment beside its label keeps its width", () => {
 // At 680 px, Restart now and Later side by side squeezed the release notes to a few words a line.
 test("update buttons stack at the smallest window size", () => {
   assert.equal(declarations(".update-row .actions", "@media (max-width: 760px)")["flex-direction"], "column");
+});
+
+test("the preview pill stays inside its box", () => {
+  // 680x520 Appearance: the pill ran 34 px past the box's right edge.
+  assert.equal(pillLeft(300, 330, 64), 258);
+  assert.equal(pillLeft(100, 330, 64), 100);
+  assert.equal(pillLeft(-6, 330, 64), 8);
+  assert.equal(pillLeft(200, 60, 64), 8);
+});
+
+test("an empty today is drawn as an empty day, not lit", () => {
+  assert.equal(barClass(0, 29, 30), "zero");
+  assert.equal(barClass(3, 29, 30), "today");
+  assert.equal(barClass(0, 3, 30), "zero");
+  assert.equal(barClass(5, 3, 30), undefined);
 });

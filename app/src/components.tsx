@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { openExternal } from "./api";
 import { t } from "./i18n";
 import { focusAfterRemoval, segmentTarget } from "./keyboard";
+import { barClass } from "./layout";
 import type { ExternalUrl } from "./links";
 import { switchedOn, type PowerState } from "./powerState";
 import { isTypedRuleTarget } from "./dictionary";
@@ -88,7 +89,7 @@ export function Sparkline({ values, label }: { values: number[]; label: string }
         const bh = v === 0 ? 2 : Math.max(3, (v / max) * (h - 4));
         return (
           <rect key={i} x={i * (bar + gap)} y={h - bh} width={bar} height={bh} rx={Math.min(2, bar / 2)}
-            className={i === values.length - 1 ? "today" : v === 0 ? "zero" : undefined}>
+            className={barClass(v, i, values.length)}>
             <title>{v}</title>
           </rect>
         );
