@@ -41,8 +41,8 @@ const links = [
   import "../scripts/download";
   import "../scripts/night";
 
-  // The Sections menu closes once a section is picked, on Escape (focus goes back to its button) and on a tap
-  // anywhere else.
+  // The Sections menu closes once a section is picked, on Escape (focus goes back to its button), on a tap
+  // anywhere else and when Tab takes focus out of it.
   const menu = document.querySelector<HTMLDetailsElement>("[data-menu]");
   if (menu) {
     menu.addEventListener("click", (e) => {
@@ -55,6 +55,10 @@ const links = [
     });
     document.addEventListener("pointerdown", (e) => {
       if (menu.open && !menu.contains(e.target as Node)) menu.open = false;
+    });
+    menu.addEventListener("focusout", (e) => {
+      const next = e.relatedTarget as Node | null;
+      if (menu.open && next && !menu.contains(next)) menu.open = false;
     });
   }
 </script>
