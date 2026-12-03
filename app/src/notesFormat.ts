@@ -6,8 +6,9 @@ export type NotesBlock =
 
 const COMMIT_SUFFIX = /\s*\(\[[^\]\n]+\]\(https:\/\/github\.com\/ReimagineMedias\/unflub\/commit\/[a-f\d]+\/?\)\)/gi;
 const HEADING = /^(#{1,6})\s+(.+)$/;
-// "New:" or "Fixes:" alone on a line, as older notes from `release-notes.mjs --app` have them.
-const LABEL = /^([A-Za-z][^:*`[\]]{0,38}):$/;
+// A section title of `release-notes.mjs --app` ("New:", "Fixes:") alone on a line. Only those titles, so a
+// sentence such as "This release fixes:" above a list stays a paragraph.
+const LABEL = /^(New|Fixes|Faster|Breaking changes|Other changes):$/;
 const BULLET = /^[-*+]\s+(.+)$/;
 const NUMBERED = /^\d+[.)]\s+(.+)$/;
 
