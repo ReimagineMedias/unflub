@@ -394,3 +394,100 @@ test("the privacy page lists the report the app sends, no more and no less", () 
   assert.ok(features, "en.ts has privacy.sent.features.text");
   assert.doesNotMatch(features, /shortcut/i, "the app lists a shortcut counter it never sends");
 });
+
+test("the privacy page mentions every field in the usage report allowlist", () => {
+  // The allowlist in app/src-tauri/src/usage.rs (the contract's, schema 3). A new field there fails here until
+  // /privacy/ says what it is and it is mapped below; a field dropped there fails until its entry goes too.
+  const usage = readFileSync(new URL("../../app/src-tauri/src/usage.rs", import.meta.url), "utf8");
+  const block = usage.match(/const ALLOWLIST: &\[&str\] = &\[([\s\S]*?)\];/)?.[1] ?? "";
+  const allowlist = [...block.matchAll(/"([a-z0-9_.]+)"/g)].map((m) => m[1]);
+  assert.ok(allowlist.length > 50, "found the ALLOWLIST in usage.rs");
+  /** @type {Record<string, RegExp | null>} null: says nothing about you, so the page needn't name it. */
+  const mentions = {
+    schema: null,
+    version: /the unflub version/,
+    target: /that it runs on Windows/,
+    period: /every count in it covers that day only/,
+    counters: /How corrections went/,
+    "counters.corrections": /how many words unflub fixed/,
+    "counters.undos": /how many you undid/,
+    "counters.suggestions_shown": /how many fixes the pill showed/,
+    "counters.trigger_space": /what ended a fixed word: a space/,
+    "counters.trigger_punctuation": /what ended a fixed word: a space, punctuation/,
+    "counters.trigger_enter_tab": /what ended a fixed word: a space, punctuation, or Enter or Tab/,
+    "counters.undos_first_backspace": /how many fixes you started to undo with Backspace/,
+    "counters.learned_pairs": /how many fixes unflub stopped making after repeated undos/,
+    "counters.personal_words_added": /how many words you added to your list/,
+    "counters.corrections_engine_core": /where each fix came from: unflub's own dictionary/,
+    "counters.corrections_engine_os": /where each fix came from: .*Windows spell check/,
+    "counters.corrections_user_rule": /where each fix came from: .*one of your rules/,
+    "counters.active_minutes": /minutes autocorrect was on while you typed/,
+    "counters.switched_off": /times you turned it off/,
+    "counters.paused_minutes": /minutes it was paused/,
+    "counters.skipped_secure_field": /left a word alone because it was in a password field/,
+    "counters.skipped_excluded_app": /left a word alone because .*an app you left out/,
+    "counters.skipped_code_context": /left a word alone because .*or code/,
+    "counters.by_category_browser": /Fixes per kind of app: browser/,
+    "counters.by_category_chat": /Fixes per kind of app: .*chat/,
+    "counters.by_category_code_editor": /Fixes per kind of app: .*code editor/,
+    "counters.by_category_office": /Fixes per kind of app: .*office/,
+    "counters.by_category_notes": /Fixes per kind of app: .*notes/,
+    "counters.by_category_email": /Fixes per kind of app: .*email/,
+    "counters.by_category_other": /Fixes per kind of app: .*or other/,
+    settings: /Your settings/,
+    "settings.engine": /the engine mode/,
+    "settings.pill": /the pill style/,
+    "settings.theme": /the theme/,
+    "settings.appearance": /light or dark/,
+    "settings.excluded_count": /how many apps you left out/,
+    "settings.personal_words_count": /how many personal words/,
+    "settings.rules_count": /how many custom rules you have/,
+    "settings.auto_update": /whether automatic updates are on/,
+    perf: /Speed and health/,
+    "perf.decide_p99_us": /for the words it fixed/,
+    "perf.decide_samples": /for the words it fixed the typical time too/,
+    "perf.decide_p50_us": /the typical time/,
+    "perf.decide_all_p99_us": /how long unflub takes to decide on a word, as the slowest time/,
+    "perf.decide_all_samples": /as the slowest time with how many were measured/,
+    "perf.spellcheck_p99_us": /the slowest Windows spell check/,
+    "perf.inject_p99_us": /the slowest time unflub took to type a fix/,
+    "perf.idle_private_mb": /how much memory unflub uses while idle/,
+    health: /Speed and health/,
+    "health.crashes": /how many times unflub crashed/,
+    "health.hook_reinstalls": /how many times unflub set up its keyboard hook again/,
+    "health.self_pauses": /how many times unflub paused itself/,
+    "health.hook_reinstalls_watchdog": /a check found it missing/,
+    "health.hook_reinstalls_resume": /the computer woke from sleep/,
+    "health.hook_reinstalls_unlock": /or it was unlocked/,
+    "health.hook_unavailable": /how many times the hook could not start/,
+    env: /The app and your computer/,
+    "env.install_source": /how you installed unflub/,
+    "env.days_since_install": /how long ago you installed it/,
+    "env.windows_build": /your Windows version, in broad groups/,
+    "env.keyboard_language": /the language of your keyboard layout/,
+    "env.ui_language": /the language unflub's settings window is set to/,
+    "env.cpu_cores": /processor cores/,
+    "env.ram_gb": /processor cores and memory/,
+    "env.tour": /whether you finished, skipped or have not started the welcome tour/,
+    features: /Features you use/,
+    "features.settings_opens": /how often you open Settings/,
+    "features.stats_page_views": /open the Stats page/,
+    "features.tour_replays": /replay the tour/,
+    "features.theme_changes": /and change the theme/,
+    updates: /how many updates were offered/,
+    "updates.offered": /how many updates were offered/,
+    "updates.downloaded": /how many updates were offered, downloaded/,
+    "updates.installed": /how many updates were offered, downloaded, installed/,
+    "updates.failed": /how many updates were offered, downloaded, installed, failed/,
+    "updates.dismissed": /how many updates were offered, downloaded, installed, failed or dismissed/,
+  };
+  const privacy = proseOf(pages.get("/privacy/"));
+  for (const field of allowlist) {
+    assert.ok(field in mentions, `usage.rs sends ${field}: describe it on /privacy/ and map it in this test`);
+    const mention = mentions[field];
+    if (mention) assert.match(privacy, mention, `/privacy/ doesn't mention ${field}`);
+  }
+  for (const field of Object.keys(mentions)) {
+    assert.ok(allowlist.includes(field), `${field} is no longer in usage.rs: drop it from /privacy/ and from this test`);
+  }
+});
