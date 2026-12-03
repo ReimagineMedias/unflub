@@ -16,7 +16,8 @@ import { DictionaryPage } from "./DictionaryPage";
 import { CrashReportPreview } from "./ReportPreview";
 import { StatsPage } from "./StatsPage";
 import { Tour } from "./Tour";
-import { LIMITS, type AppInfo, type EngineMode, type PauseControls, type RemoteMessage, type Settings, type SystemLook, type Theme, type UndoMode, type UpdateStatus } from "./types";
+import { criticalBanner, orgManaged as isOrgManaged, selfUpdates as updatesItself, viaKey } from "./updateSource";
+import { LIMITS, type AppInfo, type EngineMode, type InstallSource, type PauseControls, type RemoteMessage, type Settings, type SystemLook, type Theme, type UndoMode, type UpdateStatus } from "./types";
 
 type Page = "general" | "correction" | "appearance" | "apps" | "dictionary" | "stats" | "privacy" | "about";
 const PAGES: { id: Page; label: StringKey }[] = [
@@ -76,16 +77,17 @@ function useResolvedMode(appearance: Settings["appearance"] | undefined) {
 
 /** Shown above every page: a crash report waiting for an answer, unflub pausing itself, or an
  * important update. */
-function Banners({ crash, onCrash, interference, update, autoUpdate, onInstall, onDetails }: {
+function Banners({ crash, onCrash, interference, update, source, orgManaged, onInstall, onDetails }: {
   crash: boolean;
   interference: boolean;
   onCrash: (a: "send" | "dont-send" | "always-send") => void;
   update: UpdateStatus;
-  autoUpdate: boolean;
+  source: InstallSource;
+  orgManaged: boolean;
   onInstall: () => void;
   onDetails: () => void;
 }) {
-  const critical = update.state === "available" && update.critical && !autoUpdate;
+  const critical = criticalBanner(update, source);
   if (!crash && !interference && !critical) return null;
   return (
     <div className="banners">
@@ -107,9 +109,12 @@ function Banners({ crash, onCrash, interference, update, autoUpdate, onInstall, 
       )}
       {critical && (
         <div className="banner important" role="status">
-          <span>{t("banner.critical", { version: update.version })}</span>
+          <span>
+            {t("banner.critical", { version: critical.version })}
+            {!critical.install && <><br /><small>{t(viaKey(source, orgManaged))}</small></>}
+          </span>
           <div className="actions">
-            <button className="btn" onClick={onInstall}>{t("banner.critical.install")}</button>
+            {critical.install && <button className="btn" onClick={onInstall}>{t("banner.critical.install")}</button>}
             <button className="btn ghost" onClick={onDetails}>{t("banner.critical.details")}</button>
           </div>
         </div>
@@ -346,7 +351,8 @@ export default function App() {
   const retryInstall = u.state === "error" && u.phase === "install" && u.retry;
   const pending = (u.state === "ready" || u.state === "available") && laterFor !== u.version ? u : null;
   const source = info?.installSource ?? "installer";
-  const selfUpdates = source === "installer";
+  const selfUpdates = updatesItself(source);
+  const orgManaged = isOrgManaged(info);
   const mainMode = MAIN_MODES.find((m) => m.value === s.mode);
   const singleEngine = s.mode === "system-only" || s.mode === "bundled-only";
 
@@ -373,7 +379,7 @@ export default function App() {
       <main>
         {fileError && <p className="banner" role="alert">{t("settings.fileError", { message: fileError })}</p>}
         {saveError && <p className="banner" role="alert">{t("settings.saveError", { message: saveError })}</p>}
-        <Banners crash={crash} onCrash={answerCrash} interference={interference} update={u} autoUpdate={s.autoUpdate}
+        <Banners crash={crash} onCrash={answerCrash} interference={interference} update={u} source={source} orgManaged={orgManaged}
           onInstall={install} onDetails={() => setPage("about")} />
 
         {page === "general" && (
@@ -551,20 +557,21 @@ export default function App() {
                       {pending.critical && <em className="tag">{t("about.critical")}</em>}
                     </span>
                     <small>{
-                      !selfUpdates ? t(source === "scoop" ? "about.via.scoop" : source === "winget" ? "about.via.winget" : source === "chocolatey" ? "about.via.chocolatey" : source === "store" ? "about.via.store" : "about.via.portable")
+                      !selfUpdates ? t(viaKey(source, orgManaged))
                       : t(pending.state === "ready" ? "about.ready.hint" : "about.available.hint")
                     }</small>
                     {pending.notes && <ReleaseNotes notes={pending.notes} />}
                   </div>
                   <div className="actions">
                     {selfUpdates ? (
-                      <>
-                        <button className="btn" onClick={install}>{t("about.restart")}</button>
-                        <button className="btn ghost" onClick={() => { setLaterFor(pending.version); reportUsage("update_dismissed"); }}>{t("about.later")}</button>
-                      </>
+                      <button className="btn" onClick={install}>{t("about.restart")}</button>
                     ) : source === "portable" ? (
                       <ExternalLink className="btn" href={`${LINKS.site}download/`}>{t("about.via.download")}</ExternalLink>
+                    ) : source === "msi" && !orgManaged ? (
+                      <ExternalLink className="btn" href={`${LINKS.repo}/releases/latest`}>{t("about.via.msi.download")}</ExternalLink>
                     ) : null}
+                    {/* Every copy can put the notice away, so the About badge goes too. */}
+                    <button className="btn ghost" onClick={() => { setLaterFor(pending.version); reportUsage("update_dismissed"); }}>{t("about.later")}</button>
                   </div>
                 </div>
               )}

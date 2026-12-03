@@ -1095,8 +1095,13 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
         .separator();
     let update = app.state::<Updates>().status();
     match &update {
-        UpdateStatus::Ready { version, .. } => {
-            menu = menu.text("update", strings::menu_restart_to_update(version));
+        UpdateStatus::Ready {
+            version, critical, ..
+        } => {
+            menu = menu.text(
+                "update",
+                strings::menu_restart_to_update(version, *critical),
+            );
         }
         UpdateStatus::Available {
             version, critical, ..
@@ -1303,7 +1308,7 @@ pub fn run() {
             app.manage(Remote::new(
                 local_dir.clone(),
                 info.managed.disable_remote_config,
-                settings.channel.as_str(),
+                info.install_source.channel(settings.channel).as_str(),
                 app.package_info().version.clone(),
                 app.state::<net::Rollout>().bucket(&version),
             ));

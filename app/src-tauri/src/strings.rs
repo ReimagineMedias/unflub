@@ -35,9 +35,13 @@ pub const MENU_QUIT: &str = "Quit unflub";
 /// A crash report from the last run is waiting for the user's answer.
 pub const MENU_CRASH: &str = "unflub closed unexpectedly…";
 
-/// The update is downloaded and verified.
-pub fn menu_restart_to_update(version: &str) -> String {
-    format!("Restart to update to v{version}")
+/// The update is downloaded and verified. A critical one says so, as when it is only available.
+pub fn menu_restart_to_update(version: &str, critical: bool) -> String {
+    if critical {
+        format!("Important: restart to update to v{version}")
+    } else {
+        format!("Restart to update to v{version}")
+    }
 }
 
 /// A newer version exists but isn't downloaded (automatic updates are off).
@@ -64,6 +68,23 @@ pub fn menu_message(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn critical_updates_are_marked_whether_ready_or_available() {
+        assert_eq!(
+            menu_restart_to_update("0.2.0", false),
+            "Restart to update to v0.2.0"
+        );
+        assert_eq!(
+            menu_restart_to_update("0.2.0", true),
+            "Important: restart to update to v0.2.0"
+        );
+        assert_eq!(menu_update_available("0.2.0", false), "Update to v0.2.0…");
+        assert_eq!(
+            menu_update_available("0.2.0", true),
+            "Important update: v0.2.0…"
+        );
+    }
 
     #[test]
     fn long_messages_are_cut_at_a_word() {

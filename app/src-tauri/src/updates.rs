@@ -326,6 +326,15 @@ fn updater(app: &AppHandle, version: &str) -> Result<Updater, String> {
         .map_err(|e| e.to_string())
 }
 
+/// The channel whose manifest this copy reads: the setting, or stable for a copy that only gets
+/// stable versions (`InstallSource::channel`).
+fn channel(app: &AppHandle) -> &'static str {
+    app.state::<crate::AppInfo>()
+        .install_source
+        .channel(crate::current_settings(app).channel)
+        .as_str()
+}
+
 /// Fetch the channel's manifest and apply its flags and message when they changed. Skipped
 /// when both `DisableUpdates` and `DisableRemoteConfig` are set. A manifest that isn't believed
 /// leaves the last good one in place and reports the failed refresh.
@@ -334,7 +343,7 @@ pub async fn refresh_remote(app: &AppHandle) -> Result<(), String> {
     if managed.disable_updates && managed.disable_remote_config {
         return Ok(());
     }
-    let channel = crate::current_settings(app).channel.as_str();
+    let channel = channel(app);
     let client = net::client(request_headers(app)).map_err(|e| e.to_string())?;
     match app.state::<Remote>().refresh(&client, channel).await {
         Ok(changed) => {
@@ -353,7 +362,7 @@ pub async fn refresh_remote(app: &AppHandle) -> Result<(), String> {
 /// Refresh the manifest and decide what it offers this copy.
 async fn find_update(app: &AppHandle) -> Result<Option<Found>, String> {
     refresh_remote(app).await?;
-    let channel = crate::current_settings(app).channel.as_str();
+    let channel = channel(app);
     let manifest = app
         .state::<Remote>()
         .manifest(channel)
@@ -630,7 +639,7 @@ fn restore_download(app: &AppHandle) {
     let restore = || -> Option<(Found, (PathBuf, [u8; 32]))> {
         let pending: PendingFile = serde_json::from_str(&text).ok()?;
         let current = app.package_info().version.clone();
-        let channel = crate::current_settings(app).channel.as_str();
+        let channel = channel(app);
         let offered = still_offered(
             app.state::<Remote>().manifest(channel).as_ref(),
             &current,

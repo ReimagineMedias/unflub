@@ -37,8 +37,8 @@
         "installerHooks": "windows/installer-hooks.nsh"
       },
       "wix": {
-        "fragmentPaths": ["windows/uninstall-cleanup.wxs"],
-        "componentGroupRefs": ["UnflubUninstallCleanup"]
+        "fragmentPaths": ["windows/uninstall-cleanup.wxs", "windows/install-source.wxs"],
+        "componentGroupRefs": ["UnflubUninstallCleanup", "UnflubInstallSource"]
       }
     }
   },
