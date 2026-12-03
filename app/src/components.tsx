@@ -1,6 +1,7 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { openExternal } from "./api";
 import { t } from "./i18n";
+import { focusAfterRemoval, segmentTarget } from "./keyboard";
 import type { ExternalUrl } from "./links";
 import { switchedOn, type PowerState } from "./powerState";
 import { isTypedRuleTarget } from "./dictionary";
@@ -145,13 +146,25 @@ export function Segmented<T extends string>({ value, options, onChange, label, d
 }) {
   const tipId = useId();
   const [focused, setFocused] = useState<T | null>(null);
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const tips = options.filter((o) => o.title);
+  // A radio group: one Tab stop (the chosen option), arrow keys move and choose.
+  const tabStop = Math.max(0, options.findIndex((o) => o.value === value));
   return (
     <div className="seg-group" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(null); }}>
-      <div className="seg" role="group" aria-label={label}>
-        {options.map((o) => (
-          <button key={o.value} title={o.title} disabled={disabled} aria-pressed={o.value === value} aria-describedby={o.title && o.value === focused ? `${tipId}-${o.value}` : undefined}
-            onFocus={() => setFocused(o.value)} onClick={() => onChange(o.value)}>
+      <div className="seg" role="radiogroup" aria-label={label}>
+        {options.map((o, i) => (
+          <button key={o.value} ref={(el) => { buttons.current[i] = el; }} role="radio" title={o.title} disabled={disabled}
+            aria-checked={o.value === value} tabIndex={i === tabStop ? 0 : -1}
+            aria-describedby={o.title && o.value === focused ? `${tipId}-${o.value}` : undefined}
+            onFocus={() => setFocused(o.value)} onClick={() => onChange(o.value)}
+            onKeyDown={(e) => {
+              const next = segmentTarget(e.key, i, options.length);
+              if (next === null || e.altKey || e.ctrlKey || e.metaKey) return;
+              e.preventDefault();
+              buttons.current[next]?.focus();
+              if (options[next].value !== value) onChange(options[next].value);
+            }}>
             {o.label}
           </button>
         ))}
@@ -188,6 +201,25 @@ export function Slider({ value, min, max, step, onChange, onCommit, format, labe
   );
 }
 
+/**
+ * Keeps keyboard focus in a list when an item's remove button unmounts: `refocus(index, remaining)`
+ * before the change moves focus, after the next render, to the button that took its place (or the new
+ * last one), or to `fallback` (the add field) when the list is empty.
+ */
+function useRemovalFocus(buttons: () => NodeListOf<HTMLButtonElement> | undefined, fallback: { current: HTMLInputElement | null }) {
+  const pending = useRef<number | null | undefined>(undefined);
+  useEffect(() => {
+    if (pending.current === undefined) return;
+    const target = pending.current;
+    pending.current = undefined;
+    const next = target === null ? undefined : buttons()?.[target];
+    (next ?? fallback.current)?.focus();
+  });
+  return (index: number, remaining: number) => {
+    pending.current = focusAfterRemoval(index, remaining);
+  };
+}
+
 const X = () => (
   <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
     <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
@@ -209,6 +241,9 @@ export function ChipList({ items, onChange, placeholder, empty, maxLength, norma
 }) {
   const [draft, setDraft] = useState("");
   const hintId = useId();
+  const chips = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const refocus = useRemovalFocus(() => chips.current?.querySelectorAll<HTMLButtonElement>(".chip button"), field);
   const value = normalise(draft);
   const warning = single && /\s/.test(draft.trim()) ? single : value ? validate?.(value) : undefined;
   const add = () => {
@@ -219,14 +254,17 @@ export function ChipList({ items, onChange, placeholder, empty, maxLength, norma
   return (
     <>
       {visibleItems.length ? (
-        <div className="chips">
-          {visibleItems.map((it) => {
+        <div className="chips" ref={chips}>
+          {visibleItems.map((it, i) => {
             const description = describe?.(it);
             return (
               <span className="chip" key={it} title={description ? it + " · " + description : it}>
                 <span>{it}</span>
                 {description && <small>{description}</small>}
-                <button aria-label={t("common.remove", { item: it })} onClick={() => onChange(items.filter((x) => x !== it))}>
+                <button aria-label={t("common.remove", { item: it })} onClick={() => {
+                  refocus(i, visibleItems.length - 1);
+                  onChange(items.filter((x) => x !== it));
+                }}>
                   <X />
                 </button>
               </span>
@@ -237,7 +275,7 @@ export function ChipList({ items, onChange, placeholder, empty, maxLength, norma
         <div className="empty">{empty}</div>
       )}
       <form className="add" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={placeholder} maxLength={maxLength} spellCheck={false}
+        <input ref={field} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={placeholder} maxLength={maxLength} spellCheck={false}
           aria-invalid={warning ? true : undefined} aria-describedby={warning ? hintId : undefined} />
         <button className="btn" type="submit" disabled={!value || Boolean(warning)}>{t("common.add")}</button>
       </form>
@@ -291,6 +329,9 @@ export function RuleList({ rules, onChange, onCommit }: {
 }) {
   const [from, setFrom] = useState("");
   const [target, setTarget] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const refocus = useRemovalFocus(() => list.current?.querySelectorAll<HTMLButtonElement>("div.rule > .icon-btn"), field);
   const add = () => {
     const f = from.trim(), to = target.trim();
     if (!f || !to) return;
@@ -299,7 +340,7 @@ export function RuleList({ rules, onChange, onCommit }: {
     setTarget("");
   };
   return (
-    <div className="rules">
+    <div className="rules" ref={list}>
       {rules.length === 0 && <div className="empty">{t("dictionary.shortcuts.empty")}</div>}
       {rules.map(([f, to], i) => (
         <div className="rule" key={i}>
@@ -309,13 +350,16 @@ export function RuleList({ rules, onChange, onCommit }: {
           }} />
           <span className="arrow">→</span>
           <RuleTarget value={to} onCommit={onCommit} onType={(typed) => onChange(rules.map((r, j) => (j === i ? [r[0], typed] : r)), true)} />
-          <button className="icon-btn" aria-label={t("common.remove", { item: f })} onClick={() => onChange(rules.filter((_, j) => j !== i))}>
+          <button className="icon-btn" aria-label={t("common.remove", { item: f })} onClick={() => {
+            refocus(i, rules.length - 1);
+            onChange(rules.filter((_, j) => j !== i));
+          }}>
             <X />
           </button>
         </div>
       ))}
       <form className="rule" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <input value={from} onChange={(e) => setFrom(e.target.value)} placeholder={t("dictionary.shortcuts.fromPlaceholder")} aria-label={t("dictionary.shortcuts.newTyped")} maxLength={LIMITS.word} spellCheck={false} />
+        <input ref={field} value={from} onChange={(e) => setFrom(e.target.value)} placeholder={t("dictionary.shortcuts.fromPlaceholder")} aria-label={t("dictionary.shortcuts.newTyped")} maxLength={LIMITS.word} spellCheck={false} />
         <span className="arrow">→</span>
         <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder={t("dictionary.shortcuts.toPlaceholder")} aria-label={t("dictionary.shortcuts.newBecomes")} maxLength={LIMITS.replacement} spellCheck={false} />
         <button className="btn" type="submit" aria-label={t("dictionary.shortcuts.add")} disabled={!from.trim() || !target.trim()}>{t("common.add")}</button>

@@ -19,3 +19,17 @@ test("placeholders use the muted text colour at full opacity", () => {
 test("the readable System keycap applies to every pill, not only the tour's", () => {
   assert.ok(selectors.includes('[data-theme="system"] .pill kbd'));
 });
+
+test("forced colors draw a visible outline on focused text fields", () => {
+  const forced = css.slice(css.indexOf("@media (forced-colors: active)"));
+  const block = forced.slice(0, forced.indexOf("\n}\n"));
+  for (const field of [".add input:focus", ".rule input:focus", ".practice textarea:focus"]) {
+    const escaped = field.replace(/[.:]/g, "\\$&");
+    assert.match(block, new RegExp(escaped + String.raw`[^{]*\{[^}]*outline:\s*2px solid Highlight`), field);
+  }
+});
+
+test("selected segmented options are styled by aria-checked (radio buttons)", () => {
+  assert.ok(selectors.includes('.seg button[aria-checked="true"]'));
+  assert.ok(!selectors.some((s) => s.startsWith(".seg button[aria-pressed")));
+});
