@@ -435,7 +435,7 @@ test("polish: readable keycap and line numbers, FAQ hover, a soft chat edge, dis
   assert.match(css, /--keycap:#e8b4a6/, "keycap is AA");
   // Code line numbers use the full muted colour (5.6:1), not 60% of it (2.5:1).
   assert.match(css, /\.ed-code[^{]*li[^{]*:before\{[^}]*color:var\(--win-muted\)/, "line numbers are AA");
-  assert.match(css, /summary[^{,]*:hover h3[^{]*\{[^}]*color:var\(--muted\)/, "FAQ questions react to hover");
+  assert.match(css, /summary[^{,]*:hover h3[^{]*\{[^}]*color:var\(--accent\)/, "FAQ questions turn rose on hover");
   assert.match(css, /\.log[^{]*\{[^}]*mask-image:linear-gradient/, "the hero chat fades its oldest message");
   // The two "Watch releases" links on /download/ say which system they are for.
   const names = pages
