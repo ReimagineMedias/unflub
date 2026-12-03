@@ -39,6 +39,9 @@ pub const SCHEMA: u32 = 3;
 /// The server refuses bigger bodies.
 pub const MAX_BODY: usize = 2048;
 const DAY_SECS: u64 = 24 * 60 * 60;
+/// The most a period's close is put off after UTC midnight, so installs don't all send at once.
+/// Well under a day less the stats thread's ten-minute tick, so a period still closes every day.
+const MAX_JITTER_SECS: u64 = 2 * 60 * 60;
 /// The API refuses counts above this for one day; numbers are capped here first.
 const MAX_COUNT: u64 = 1_000_000;
 /// Minutes in a day: the cap for `active_minutes` and `paused_minutes`.
@@ -434,6 +437,9 @@ struct Tally {
     last_payload: Option<serde_json::Value>,
     /// A finished period's report that hasn't been accepted yet.
     pending: Option<serde_json::Value>,
+    /// This install's delay after UTC midnight ([`Usage::jitter`]), drawn once and kept, so a
+    /// restart doesn't move its report time.
+    jitter: Option<u64>,
 }
 
 impl Tally {
@@ -453,6 +459,7 @@ impl Tally {
             last_payload: self.last_payload.clone(),
             pending: self.pending.clone(),
             paused_since: self.paused_since.map(|_| now),
+            jitter: self.jitter,
             ..Self::default()
         }
     }
@@ -708,6 +715,23 @@ impl Usage {
             .and_then(|bytes| crate::files::replace(&self.path, &bytes));
         if let Err(e) = written {
             crate::diagnostics::record(crate::diagnostics::Event::UsageSaveFailed(e.kind()));
+        }
+    }
+
+    /// This install's jitter in seconds, under [`MAX_JITTER_SECS`]: drawn the first time and kept
+    /// in `usage.json` (a value out of range, from a hand-edited file, is drawn again).
+    fn jitter(&self) -> u64 {
+        let mut tally = self.tally.lock().unwrap();
+        match tally.jitter {
+            Some(jitter) if jitter < MAX_JITTER_SECS => jitter,
+            _ => {
+                let jitter = crate::net::jitter(Duration::from_secs(MAX_JITTER_SECS)).as_secs();
+                tally.jitter = Some(jitter);
+                if self.is_on() {
+                    self.dirty.store(true, Ordering::Relaxed);
+                }
+                jitter
+            }
         }
     }
 
@@ -983,7 +1007,6 @@ pub fn spawn(app: tauri::AppHandle) {
     let spawned = std::thread::Builder::new()
         .name("unflub-stats".into())
         .spawn(move || {
-            let jitter = crate::net::jitter(Duration::from_secs(2 * 60 * 60)).as_secs();
             let mut backoff = Backoff::default();
             loop {
                 std::thread::sleep(TICK);
@@ -998,7 +1021,7 @@ pub fn spawn(app: tauri::AppHandle) {
                     }
                 }
                 usage.flush();
-                if usage.due(now_secs(), jitter) {
+                if usage.due(now_secs(), usage.jitter()) {
                     if allowed {
                         let settings = crate::current_settings(&app);
                         let version = app.package_info().version.to_string();
@@ -1858,6 +1881,30 @@ mod tests {
             usage.due(since - 10, 0),
             "a clock set back doesn't stop sending"
         );
+    }
+
+    /// #230: the jitter is drawn once per install and kept in `usage.json`, so restarts don't
+    /// move the report time, and it stays well under a day.
+    #[test]
+    fn the_jitter_is_kept_across_restarts_and_periods() {
+        const { assert!(MAX_JITTER_SECS <= DAY_SECS / 4) };
+        let dir = std::env::temp_dir().join(format!("unflub-usage-jitter-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let usage = Usage::new(dir.clone(), true);
+        let jitter = usage.jitter();
+        assert!(jitter < MAX_JITTER_SECS);
+        assert_eq!(usage.jitter(), jitter);
+        usage.flush();
+        let restarted = Usage::new(dir.clone(), true);
+        assert_eq!(restarted.jitter(), jitter, "kept across a restart");
+        let next = restarted.tally.lock().unwrap().next_period(now_secs());
+        assert_eq!(next.jitter, Some(jitter), "kept across periods");
+
+        // A hand-edited value out of range is drawn again.
+        restarted.tally.lock().unwrap().jitter = Some(DAY_SECS);
+        assert!(restarted.jitter() < MAX_JITTER_SECS);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     /// #230: the old rolling 24 h plus jitter (and the ten-minute tick) slipped past a UTC day
