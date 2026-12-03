@@ -156,6 +156,9 @@ main > p.lead { margin: 0 0 22px; color: var(--muted); max-width: 60ch; }
 .rules { display: flex; flex-direction: column; gap: 8px; }
 .rule { display: grid; grid-template-columns: 1fr 18px 1.6fr 28px; gap: 8px; align-items: center; }
 .rule .arrow { color: var(--muted); text-align: center; }
+.rule .rule-hint { grid-column: 1 / -1; grid-row: 2; }
+.rule .rule-hint:empty { display: none; }
+.rule .rule-hint .chip-hint { margin-top: 0; }
 .icon-btn { border: 0; background: none; cursor: pointer; width: 28px; height: 28px; border-radius: 8px; color: var(--muted); display: grid; place-items: center; }
 .icon-btn:hover { background: var(--hover); color: var(--ink); }
 

@@ -724,6 +724,102 @@ fn user_rules_ignore_mode() {
     assert_eq!(t.type_str("teh "), "the ");
 }
 
+/// #52: shortcuts with a digit, an underscore, a symbol prefix or typed in capitals fire. The
+/// whole token must match a shortcut; anything else code-like is still left alone.
+#[test]
+fn shortcuts_match_the_whole_token() {
+    let rules = || {
+        [
+            ("addr1", "123 Main St"),
+            (";sig", "Best, M"),
+            ("sig_", "Best, M"),
+            ("omw", "on my way"),
+            ("BRB", "be right back"),
+            ("e.g", "for example"),
+        ]
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .to_vec()
+    };
+    let mut t = Typist::new(Config {
+        user_rules: rules(),
+        ..config()
+    });
+    assert_eq!(
+        t.type_str("ok addr1 ADDR1, ;sig sig_ OMW brb Brb BRB e.g "),
+        "ok 123 Main St 123 Main St, Best, M Best, M on my way be right back Be right back \
+         be right back for example "
+    );
+    // The whole token is replaced, and undone, as typed.
+    let mut t = Typist::new(Config {
+        user_rules: rules(),
+        undo_mode: UndoMode::Once,
+        ..config()
+    });
+    t.type_str("ok ;SIG");
+    let Action::Replace(r) = t.key(Key::Boundary(' ')) else {
+        panic!("rule did not fire")
+    };
+    assert_eq!((r.delete, r.original.as_str()), (4, ";SIG"));
+    assert_eq!(r.source, Source::UserRule);
+    assert!(matches!(t.key(Key::Backspace), Action::Undo(_)));
+    assert_eq!(t.text, "ok ;SIG ");
+    // A shortcut inside a quote or bracket still fires, in capitals too.
+    let mut t = Typist::new(Config {
+        user_rules: rules(),
+        ..config()
+    });
+    assert_eq!(t.type_str("(omw) \"OMW\" "), "(on my way) \"on my way\" ");
+    // Part of a longer code-like token, or in backticks, it stays.
+    let mut t = Typist::new(Config {
+        user_rules: rules(),
+        ..config()
+    });
+    let text = "src/omw x_omw omw2 addr12 `omw` `addr1` ";
+    assert_eq!(t.type_str(text), text);
+}
+
+/// #52 review: while skipping code, capitals are a constant or an acronym (`SELECT ID`), so a
+/// short shortcut fires on them only if it was saved in those capitals.
+#[test]
+fn capitals_fire_only_long_or_matching_shortcuts() {
+    let rules = || {
+        [
+            ("id", "identifier"),
+            ("omw", "on my way"),
+            ("brb", "be right back"),
+            ("TY", "thank you"),
+        ]
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .to_vec()
+    };
+    let mut t = Typist::new(Config {
+        user_rules: rules(),
+        ..config()
+    });
+    let text = "SELECT ID FROM t, \"ID\" (ID) my_id iD ";
+    assert_eq!(t.type_str(text), text);
+    assert_eq!(
+        t.type_str("id OMW BRB TY "),
+        format!("{text}identifier on my way be right back thank you ")
+    );
+    // Capitals typed at a sentence start give a sentence-case text.
+    let mut t = Typist::new(Config {
+        user_rules: rules(),
+        ..config()
+    });
+    assert_eq!(
+        t.type_str("OMW then. BRB, ok. TY "),
+        "On my way then. Be right back, ok. Thank you "
+    );
+    // Without code skipping, capitals are just how the trigger was typed.
+    let mut t = Typist::new(Config {
+        user_rules: rules(),
+        skip_code: false,
+        ..config()
+    });
+    assert_eq!(t.type_str("so ID "), "so identifier ");
+}
+
 #[test]
 fn backtick_spans_are_code() {
     let mut t = Typist::bundled();
@@ -852,6 +948,36 @@ fn leading_quote_stays_put() {
     };
     assert_eq!(r.delete, 3);
     assert_eq!(t.text, "'the ");
+}
+
+/// #106: a word in single quotes is fixed, and both quotes stay as typed.
+#[test]
+fn single_quoted_words_are_fixed() {
+    let mut t = Typist::bundled();
+    assert_eq!(
+        t.type_str("say 'recieve' and 'teh'. or \u{2018}becuase\u{2019} "),
+        "say 'receive' and 'the'. or \u{2018}because\u{2019} "
+    );
+    // The fix and its undo keep the closing quote.
+    let mut t = Typist::new(Config {
+        undo_mode: UndoMode::Once,
+        ..config()
+    });
+    t.type_str("say 'recieve'");
+    let Action::Replace(r) = t.key(Key::Boundary(' ')) else {
+        panic!("no fix")
+    };
+    assert_eq!((r.delete, r.insert.as_str()), (8, "receive' "));
+    assert_eq!(
+        (r.original.as_str(), r.corrected.as_str()),
+        ("recieve", "receive")
+    );
+    assert!(matches!(t.key(Key::Backspace), Action::Undo(_)));
+    assert_eq!(t.text, "say 'recieve' ");
+    // Without an opening quote, a trailing one is a plural possessive: left alone as before.
+    let mut t = Typist::bundled();
+    let text = "the dogs' bowls and the dgos' bowls ";
+    assert_eq!(t.type_str(text), text);
 }
 
 /// A system checker that only knows `known` and offers `fixes`.

@@ -22,15 +22,27 @@ fn is_code_punct(c: char) -> bool {
     matches!(c, '.' | '/' | '\\' | '@' | ':' | '_' | '#') || c.is_ascii_digit()
 }
 
+/// Abbreviations whose `.` doesn't end a sentence (`Mr. Folake`, `e.g. Emine`): lowercase,
+/// without the last `.`. Ones that often end a sentence stay out: `ms` (`took 10 ms.`), `st`,
+/// `jr`, `etc`, `no`.
+const ABBREVIATIONS: &[&str] = &[
+    "approx", "dr", "e.g", "i.e", "mr", "mrs", "prof", "sr", "vs",
+];
+/// Longest entry in [`ABBREVIATIONS`].
+const MAX_ABBREVIATION: usize = 6;
+
 /// The word just before the caret, located in the session buffer.
 pub struct Current {
     pub start: usize,
     pub end: usize,
+    /// Start of the whitespace-delimited token the word ends (`;sig`, `src/main`).
+    pub token_start: usize,
     /// The whitespace-delimited token around the word holds code punctuation or digits.
     pub code_like: bool,
     /// Range of the previous word if it is separated from this one by spaces only.
     pub prev: Option<(usize, usize)>,
-    /// Nothing observed before the word, or it follows a newline or `.`, `!`, `?`.
+    /// Nothing observed before the word, or it follows a newline or `.`, `!`, `?`, except the
+    /// `.` of an abbreviation such as `Mr.` or `e.g.`.
     pub sentence_start: bool,
 }
 
@@ -183,6 +195,7 @@ impl Session {
         Some(Current {
             start,
             end,
+            token_start,
             code_like,
             prev: self.prev_word(token_start),
             sentence_start: self.sentence_start(token_start),
@@ -197,7 +210,41 @@ impl Session {
             }
             i -= 1;
         }
-        i == 0 || matches!(self.buf[i - 1], '.' | '!' | '?')
+        if i == 0 {
+            return true;
+        }
+        match self.buf[i - 1] {
+            '!' | '?' => true,
+            '.' => !self.abbreviation_ends_at(i - 1),
+            _ => false,
+        }
+    }
+
+    /// The token before the `.` at `dot` is a known abbreviation (`Mr`, `(e.g`).
+    fn abbreviation_ends_at(&self, dot: usize) -> bool {
+        let mut start = dot;
+        while start > 0 && !self.buf[start - 1].is_whitespace() {
+            start -= 1;
+        }
+        if start == 0 && !self.front_ws {
+            return false;
+        }
+        // Opening brackets and quotes (`(e.g.`).
+        while start < dot && !self.buf[start].is_alphanumeric() {
+            start += 1;
+        }
+        let len = dot - start;
+        if len == 0 || len > MAX_ABBREVIATION {
+            return false;
+        }
+        let mut lower = [0u8; MAX_ABBREVIATION];
+        for (b, c) in lower.iter_mut().zip(self.buf.range(start..dot)) {
+            if !c.is_ascii() {
+                return false;
+            }
+            *b = c.to_ascii_lowercase() as u8;
+        }
+        std::str::from_utf8(&lower[..len]).is_ok_and(|a| ABBREVIATIONS.contains(&a))
     }
 
     fn prev_word(&self, token_start: usize) -> Option<(usize, usize)> {
@@ -276,6 +323,39 @@ mod tests {
         assert!(session("done\nteh").current().unwrap().sentence_start);
         assert!(!session("I teh").current().unwrap().sentence_start);
         assert!(!session("so, teh").current().unwrap().sentence_start);
+    }
+
+    /// #35: the `.` of a title or `e.g.` is not a sentence end.
+    #[test]
+    fn abbreviations_do_not_end_sentences() {
+        for text in [
+            "thanks Mr. Folake",
+            "Mrs. Jenkinson",
+            "ask Dr. Okafor",
+            "MR. Emine",
+            "a brand, e.g. Lyft",
+            "(i.e. Teh",
+            "Ali vs. Frazier",
+        ] {
+            assert!(!session(text).current().unwrap().sentence_start, "{text}");
+        }
+        for text in [
+            "done. Teh",
+            "Mr.\nTeh",
+            "a mister. Teh",
+            "so... Teh",
+            "ok.. Teh",
+            "took 10 ms. Teh",
+            "on Main St. Teh",
+            "pens, paper, etc. Teh",
+            "Bob Jr. Teh",
+        ] {
+            assert!(session(text).current().unwrap().sentence_start, "{text}");
+        }
+        // The start of `Mr.` was never seen (after a click): it may end a longer word.
+        let mut s = Session::new();
+        s.push_str("Mr. Folake");
+        assert!(s.current().unwrap().sentence_start);
     }
 
     #[test]

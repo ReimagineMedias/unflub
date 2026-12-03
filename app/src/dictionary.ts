@@ -8,3 +8,9 @@ export const wordKey = (word: string): string => trimWord(word).toLowerCase().re
 export const isDictionaryToken = (value: unknown): value is string => typeof value === "string"
   && value.length > 0 && Array.from(value).length <= LIMITS.word
   && !/[\p{White_Space}\p{Cc}\p{Cs}]/u.test(value);
+
+/** A shortcut is decided when you finish its word, so its last character must be one the engine
+ * counts as part of a word (`is_word_char`: a letter, digit, apostrophe, `-` or `_`). One that
+ * ends in a symbol (`brb!`, `@@`) can never be typed. */
+export const isShortcutTrigger = (value: unknown): value is string => isDictionaryToken(value)
+  && /[\p{Alphabetic}\p{N}'’_-]$/u.test(value);

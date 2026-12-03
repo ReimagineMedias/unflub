@@ -286,7 +286,9 @@ impl PreparedConfig {
 struct Rules {
     excluded_apps: HashSet<String>,
     personal: HashSet<String>,
-    user: HashMap<String, String>,
+    /// Shortcuts by normalized trigger: the trigger as saved (trimmed, `'` apostrophes) and
+    /// its text.
+    user: HashMap<String, (String, String)>,
 }
 
 impl Rules {
@@ -301,7 +303,10 @@ impl Rules {
             user: config
                 .user_rules
                 .iter()
-                .map(|(from, to)| (normalize(from), to.clone()))
+                .map(|(from, to)| {
+                    let saved = from.trim().replace('\u{2019}', "'");
+                    (normalize(from), (saved, to.clone()))
+                })
                 .collect(),
         }
     }
@@ -334,6 +339,20 @@ fn is_personal(personal: &HashSet<String>, lower: &str) -> bool {
             .into_iter()
             .flatten()
             .any(|base| !base.is_empty() && personal.contains(base))
+}
+
+/// A shortcut's text in the case its trigger was typed (`Omw`: `On my way`). Text the user wrote
+/// with capitals comes out as written. A trigger typed in capitals (`BRB`) is caps for the
+/// shortcut, not for the text: as written, or sentence case at a sentence start.
+fn rule_text(typed: Case, to: &str, sentence_start: bool) -> String {
+    if to.chars().any(char::is_uppercase) {
+        return to.to_string();
+    }
+    match typed {
+        Case::Upper if sentence_start => case::apply(Case::Title, to),
+        Case::Upper => to.to_string(),
+        _ => case::apply(typed, to),
+    }
 }
 
 /// `d'angelo`, `o'reilly`, `c'est`, `qu'il`: one or two letters elided before an apostrophe.
@@ -610,7 +629,16 @@ impl Engine {
             counter.fetch_add(1, Ordering::Relaxed);
         }
         let skip_code = self.config.skip_code;
-        if skip_code && (self.session.in_backticks() || cur.code_like) {
+        if skip_code && self.session.in_backticks() {
+            self.skipped(|s| &s.code_context);
+            return None;
+        }
+        // The user's own shortcuts come before the code rules (#52): a whole token they defined
+        // (`addr1`, `sig_`, `;sig`, `OMW`) is theirs to expand.
+        if let Some(to) = self.token_rule(&cur) {
+            return self.replacement(to, tail, boundary, Source::UserRule);
+        }
+        if skip_code && cur.code_like {
             self.skipped(|s| &s.code_context);
             return None;
         }
@@ -630,15 +658,30 @@ impl Engine {
                 .chars(cur.start, cur.end)
                 .skip_while(|&c| !c.is_alphanumeric()),
         );
+        // A closing quote stays put too (`'recieve'`, #106), when the word opened with one.
+        // Without one, a trailing apostrophe is a plural possessive (`dogs'`).
+        let is_quote = |c: char| matches!(c, '\'' | '\u{2019}');
+        let opened = self
+            .session
+            .chars(cur.start, cur.end)
+            .next()
+            .is_some_and(is_quote)
+            || (cur.start > cur.token_start
+                && self.session.chars(cur.start - 1, cur.start).next() == Some('\u{2018}'));
+        let kept = self.word.trim_end_matches(is_quote).len();
+        let joined: String;
+        let tail = if opened && kept < self.word.len() {
+            joined = [&self.word[kept..], tail].concat();
+            self.word.truncate(kept);
+            joined.as_str()
+        } else {
+            tail
+        };
         let word = self.word.as_str();
         if !word.chars().last().is_some_and(char::is_alphanumeric) {
             return None;
         }
         let case = case::pattern(word);
-        if skip_code && matches!(case, Case::Upper | Case::Mixed) {
-            self.skipped(|s| &s.code_context);
-            return None;
-        }
         self.lower.clear();
         self.lower
             .extend(word.chars().flat_map(char::to_lowercase).map(|c| {
@@ -651,13 +694,13 @@ impl Engine {
         if self.learned.contains(&self.lower) {
             return None;
         }
-        if let Some(to) = self.rules.user.get(&self.lower) {
-            let to = if to.chars().any(char::is_uppercase) {
-                to.clone()
-            } else {
-                case::apply(case, to)
-            };
+        // A shortcut after an opening quote or bracket (`(omw`).
+        if let Some(to) = self.rule_for(&self.word, case, cur.sentence_start) {
             return self.replacement(to, tail, boundary, Source::UserRule);
+        }
+        if skip_code && matches!(case, Case::Upper | Case::Mixed) {
+            self.skipped(|s| &s.code_context);
+            return None;
         }
         if word.chars().count() < self.config.min_word_len
             || case == Case::Mixed
@@ -692,6 +735,46 @@ impl Engine {
         }
         let fixed = self.cased(source, fixed, case);
         self.replacement(fixed, tail, boundary, source)
+    }
+
+    /// The user's shortcut whose trigger is the whole token before the caret, ignoring case.
+    /// Leaves the token in `self.word` (what a match replaces) and its key in `self.lower`.
+    fn token_rule(&mut self, cur: &session::Current) -> Option<String> {
+        if self.rules.user.is_empty() {
+            return None;
+        }
+        self.word.clear();
+        self.word
+            .extend(self.session.chars(cur.token_start, cur.end));
+        self.lower.clear();
+        self.lower
+            .extend(self.word.chars().flat_map(char::to_lowercase).map(|c| {
+                if c == '\u{2019}' {
+                    '\''
+                } else {
+                    c
+                }
+            }));
+        if self.learned.contains(&self.lower) {
+            return None;
+        }
+        self.rule_for(&self.word, case::pattern(&self.word), cur.sentence_start)
+    }
+
+    /// The text of the shortcut keyed `self.lower`, typed as `typed` in `case`. While skipping
+    /// code, capitals are a constant or an acronym (`SELECT ID`, `"OK"`): a trigger shorter than
+    /// three characters fires on them only if it was saved in exactly those capitals.
+    fn rule_for(&self, typed: &str, case: Case, sentence_start: bool) -> Option<String> {
+        let (saved, to) = self.rules.user.get(&self.lower)?;
+        let unquote = |c: char| if c == '\u{2019}' { '\'' } else { c };
+        if self.config.skip_code
+            && matches!(case, Case::Upper | Case::Mixed)
+            && saved.chars().count() < 3
+            && !saved.chars().eq(typed.chars().map(unquote))
+        {
+            return None;
+        }
+        Some(rule_text(case, to, sentence_start))
     }
 
     /// A ranked fix in the case the user typed (the OS returns its fixes already cased).
@@ -737,12 +820,17 @@ impl Engine {
         let known = own.is_some();
         // A capitalised word mid-sentence is most likely a name (`Longbourn`, `Meryton`): no
         // fix. At a sentence start, or right after a reset where nothing was seen before it,
-        // capitals say nothing (`Teh` is still fixed).
-        let name_like = !cur.sentence_start && case::pattern(&self.word) == Case::Title;
-        if name_like {
+        // it may still be a name (`Folake said`), so leaving it gets a head start, small enough
+        // that a clear typo is fixed (`Couls`, `Teh`).
+        let title = case::pattern(&self.word) == Case::Title;
+        if title && !cur.sentence_start {
             return None;
         }
-        let keep = Some(0.0);
+        let keep = Some(if title {
+            self.ranker.tuning.title_at_start
+        } else {
+            0.0
+        });
         let flagged_by_system = |backend: &Option<Box<dyn SpellBackend>>, word: &str| {
             backend.as_ref().map(|b| !b.is_correct(word))
         };

@@ -1,4 +1,4 @@
-import { isDictionaryToken, trimWord, wordKey } from "./dictionary.ts";
+import { isDictionaryToken, isShortcutTrigger, trimWord, wordKey } from "./dictionary.ts";
 import { LIMITS, type Settings } from "./types.ts";
 
 export interface Additions {
@@ -7,7 +7,7 @@ export interface Additions {
 }
 
 export type Format = "text" | "json";
-type Rejection = "invalid" | "existing" | "duplicate" | "full";
+type Rejection = "invalid" | "ending" | "existing" | "duplicate" | "full";
 type Entry = { kind: "word" | "shortcut"; value: unknown; label: string };
 type Input = { entries: Entry[] } | { error: "size" | "syntax" };
 
@@ -87,7 +87,8 @@ export function planImport(input: Entry[] | Additions, settings: Settings) {
       reason = check(wordKey(row.value), settings.personalWords.length + additions.words.length, LIMITS.words);
       if (!reason) additions.words.push(row.value);
     } else if (row.kind === "shortcut" && shortcut(row.value)) {
-      reason = check(wordKey(row.value[0]), settings.userRules.length + additions.shortcuts.length, LIMITS.rules);
+      reason = !isShortcutTrigger(row.value[0]) ? "ending"
+        : check(wordKey(row.value[0]), settings.userRules.length + additions.shortcuts.length, LIMITS.rules);
       if (!reason) additions.shortcuts.push(row.value);
     }
     if (reason) rejected.push({ entry: row, reason });

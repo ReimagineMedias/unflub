@@ -41,3 +41,10 @@ test("applies character and list limits and rejects bad JSON shapes", () => {
   assert.deepEqual(result.rejected.map(({ reason }) => reason), ["invalid", "full", "invalid", "full", "invalid"]);
   assert.deepEqual(readImport('{"words":"no"}', "json"), { error: "syntax" });
 });
+
+test("rejects shortcuts that end in a symbol, since they can never be typed", () => {
+  const result = plan("brb!\tbe right back\n;sig\tBest, M\naddr1\t123 Main St\nsig_\tBest\n@@\tat\ne.g.\tfor example\n");
+  assert.deepEqual(result.additions.shortcuts, [[";sig", "Best, M"], ["addr1", "123 Main St"], ["sig_", "Best"]]);
+  assert.deepEqual(result.rejected.map(({ entry, reason }) => [entry.label.split(" ")[0], reason]),
+    [["brb!", "ending"], ["@@", "ending"], ["e.g.", "ending"]]);
+});

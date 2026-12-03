@@ -52,6 +52,8 @@ impl Additions {
             .all(|w| token(w) && keys.insert(word_key(w)))
             || !self.shortcuts.iter().all(|(from, to)| {
                 token(from)
+                    // A trigger that ends in a symbol can never be typed (#52).
+                    && from.chars().last().is_some_and(unflub_core::is_word_char)
                     && fits(to, MAX_REPLACEMENT_CHARS, &['\n', '\t'])
                     && !to.trim().is_empty()
                     && keys.insert(word_key(from))
@@ -126,6 +128,7 @@ mod tests {
             batch(&["two words"], &[]),
             batch(&["valid"], &[("brb", "tab follows\r")]),
             batch(&["valid"], &[("brb", " ")]),
+            batch(&["valid"], &[("brb!", "be right back")]),
         ] {
             assert!(draft.append_to(&mut settings).is_err());
             assert!(settings.personal_words.is_empty());

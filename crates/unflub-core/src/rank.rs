@@ -55,6 +55,10 @@ pub struct Tuning {
     /// How much less likely that is per extra letter: short unknown words are often
     /// abbreviations, long ones usually typos.
     pub oov_per_letter: f32,
+    /// Nats added to that for a capitalised word at a sentence start, which may be a name or a
+    /// brand (`Folake said`) or a typo (`Teh`). Mid-sentence such a word is never fixed. The
+    /// owner corpus's `Couls` (to `Could`) is lost from 1.5 up.
+    pub title_at_start: f32,
 }
 
 /// Fitted on the owner's typo corpus, a held-out list of common typos and a list of jargon and
@@ -63,6 +67,7 @@ pub const TUNING: Tuning = Tuning {
     edit_weight: 6.5,
     oov_log_p: -17.0,
     oov_per_letter: 3.0,
+    title_at_start: 1.0,
 };
 
 /// Two or three typed letters are more likely shorthand than a slip, so they are never cut to
