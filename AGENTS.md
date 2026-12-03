@@ -117,6 +117,7 @@ Repo is private until v0.1, then flipped public.
   `https://api.rmgn.net/dashboard/?product=unflub` (Cloudflare Access), never from CI. API contract:
   `D:\Code\rmgn-api\docs\unflub-contract.md`. `latest.json` is still generated (`scripts/updater-manifest.mjs`) but unused. `node scripts/bump-version.mjs <v>` keeps
   the five version locations in sync (CI runs `--check`). macOS/Linux matrix rows exist with `"enabled": false`.
+  The About page notes come from `release/notes/<version>.txt` when it exists (written by hand), else from commit subjects.
 - Updater signing keypair: `D:\Code\unflub\.local\updater\unflub-updater.key` and `.password` (git-ignored; never print
   or commit). Only the public key is in `tauri.conf.json`. Updater artifacts are on only with
   `--config src-tauri/tauri.release.conf.json`, so a plain `npm run tauri build` needs no key. CI builds without it and

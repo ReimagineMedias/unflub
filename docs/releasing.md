@@ -38,7 +38,9 @@ API contract is `D:\Code\rmgn-api\docs\unflub-contract.md`.
   internal-change count and install instructions (CHANGELOG.md the same, without install). The
   app's About page gets plain text (`node scripts/release-notes.mjs --app`): only New, Fixes,
   Faster and Breaking changes, without scopes, PR numbers, commit hashes or website (`site`)
-  changes. The release PR and the run summary show both.
+  changes. Hand-written app notes in `release/notes/<version>.txt` replace them when the file
+  exists (see `release/notes/README.md`); commit it before the release PR. The release PR and
+  the run summary show both.
 - **Releases are never rewritten.** A published version is fixed; a mistake gets the next version.
 
 ## Cut a release

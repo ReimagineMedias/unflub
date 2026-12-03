@@ -7,18 +7,20 @@
 // --repo     for commit and compare links (default ReimagineMedias/unflub)
 // --version  for installer names (default: app/src-tauri/tauri.conf.json)
 // --app      plain text for the app's About page (sent to api.rmgn.net): no links, commit hashes,
-//            PR numbers, scopes or install section, and no website changes
+//            PR numbers, scopes or install section, and no website changes. When
+//            release/notes/<version>.txt exists, that hand-written text is used instead.
 //
 // feat, fix and perf are listed; a `!` or a BREAKING CHANGE footer goes under "Breaking changes".
 // Housekeeping (refactor, docs, ci, build, test, chore, style) and changes to the release tooling
 // (scopes release, ci, build, deps, packaging) are counted, not listed.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const NOTES_DIR = join(root, "release", "notes");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -68,12 +70,26 @@ export function appText(text) {
   return plain.charAt(0).toUpperCase() + plain.slice(1);
 }
 
+/** The hand-written About page notes for `version` (`release/notes/<version>.txt`), or null if there are none. */
+export function writtenNotes(version, dir = NOTES_DIR) {
+  const path = join(dir, `${version}.txt`);
+  if (!existsSync(path)) return null;
+  const text = readFileSync(path, "utf8").replace(/\r\n/g, "\n").trim();
+  return text ? `${text}\n` : null;
+}
+
 function main() {
   const to = arg("to", "HEAD");
   const forApp = process.argv.includes("--app");
   const repo = arg("repo", "ReimagineMedias/unflub");
   const version =
     arg("version") ?? JSON.parse(readFileSync(join(root, "app/src-tauri/tauri.conf.json"), "utf8")).version;
+
+  const written = forApp ? writtenNotes(version) : null;
+  if (written) {
+    process.stdout.write(written);
+    return;
+  }
 
   const prev = previousTag(version, to);
   const range = prev ? `${prev}..${to}` : to;

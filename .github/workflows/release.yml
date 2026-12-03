@@ -85,11 +85,13 @@ jobs:
       - name: Release notes
         env:
           TO: ${{ github.ref_type == 'tag' && github.ref_name || 'HEAD' }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          # Markdown with links for the GitHub Release; plain text without them for the app's About page.
-          node scripts/release-notes.mjs --to "$TO" --repo "$GITHUB_REPOSITORY" > release-notes.md
-          node scripts/release-notes.mjs --to "$TO" --app > app-notes.txt
+          # Markdown with links for the GitHub Release; plain text without them for the app's About page
+          # (release/notes/$VERSION.txt when it exists).
+          node scripts/release-notes.mjs --to "$TO" --version "$VERSION" --repo "$GITHUB_REPOSITORY" > release-notes.md
+          node scripts/release-notes.mjs --to "$TO" --version "$VERSION" --app > app-notes.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
