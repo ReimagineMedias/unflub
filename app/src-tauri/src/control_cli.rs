@@ -76,12 +76,31 @@ fn parse(args: &[&str]) -> Result<Request, &'static str> {
     }
 }
 
+/// Arguments that start the tray app rather than a CLI command: none, a login start, a perf
+/// run, a crash relaunch (`relaunch.rs`, maybe with its pause), or the hidden `--test-panic`.
+fn starts_app(args: &[OsString]) -> bool {
+    use crate::relaunch::{AFTER_CRASH_ARG, PAUSED_UNTIL_ARG, TEST_PANIC_ARG};
+    let number = |n: &OsString| n.to_str().and_then(|n| n.parse::<u64>().ok()).is_some();
+    match args {
+        [] => true,
+        [flag] => flag == crate::BACKGROUND_ARG || flag == TEST_PANIC_ARG,
+        [flag, dir] => flag == crate::PERF_IDLE_ARG && !dir.is_empty(),
+        [background, flag, pid, rest @ ..] => {
+            background == crate::BACKGROUND_ARG
+                && flag == AFTER_CRASH_ARG
+                && pid.to_str().and_then(|p| p.parse::<u32>().ok()).is_some()
+                && match rest {
+                    [] => true,
+                    [flag, pause] => flag == PAUSED_UNTIL_ARG && number(pause),
+                    _ => false,
+                }
+        }
+    }
+}
+
 pub fn dispatch(args: impl IntoIterator<Item = OsString>) -> Option<i32> {
     let args: Vec<_> = args.into_iter().collect();
-    if args.is_empty()
-        || matches!(args.as_slice(), [flag] if flag == crate::BACKGROUND_ARG)
-        || matches!(args.as_slice(), [flag, dir] if flag == crate::PERF_IDLE_ARG && !dir.is_empty())
-    {
+    if starts_app(&args) {
         return None;
     }
     // A release build uses the Windows subsystem so a normal tray launch has no console.
@@ -292,6 +311,31 @@ fn handle_request(app: &AppHandle, request: Request) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_starts_are_not_cli_commands() {
+        let os = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
+        assert!(starts_app(&os(&[])));
+        assert!(starts_app(&os(&["--background"])));
+        assert!(starts_app(&os(&["--perf-idle", "C:/tmp/x"])));
+        assert!(starts_app(&os(&["--background", "--after-crash", "4242"])));
+        assert!(starts_app(&os(&["--test-panic"])));
+        let relaunch = ["--background", "--after-crash", "4242", "--paused-until"];
+        let with = |pause: &str| {
+            let mut list = relaunch.to_vec();
+            list.push(pause);
+            os(&list)
+        };
+        assert!(starts_app(&with("18446744073709551615")));
+        assert!(starts_app(&with("1800000900")));
+        assert!(!starts_app(&with("soon")));
+        assert!(!starts_app(&os(&relaunch)));
+        assert!(!starts_app(&os(&["--background", "--after-crash", "x"])));
+        assert!(!starts_app(&os(&["--after-crash", "4242"])));
+        assert!(!starts_app(&os(&["--perf-idle", ""])));
+        assert!(!starts_app(&os(&["--get", "enabled"])));
+        assert!(!starts_app(&os(&["--pause"])));
+    }
 
     #[test]
     fn cli_parses_json_and_plain_values() {

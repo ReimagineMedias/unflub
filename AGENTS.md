@@ -83,6 +83,13 @@ Repo is private until v0.1, then flipped public.
   field names `name` and `id`, not `code_file`/`debug_id`) and ends the process with `TerminateProcess` (exit 101);
   `abort()` started Windows Error Reporting and took seconds. The default panic hook is not called: it prints the
   message, which may hold typed text.
+- App panics relaunch it (#137, `relaunch.rs`): the hook starts `unflub.exe --background --after-crash <pid>
+  [--paused-until <n>]` with `CreateProcessW` (no inherited handles, breaks away from any job) then terminates. Cap 3
+  per hour in local `relaunches.json`; never in debug builds, `--perf-idle`, while quitting, or outside
+  `install::login_allowed`. The new copy waits up to 5 s for the old pid before the single-instance check, keeps the
+  pause, and opens a window only if the tour wasn't finished. Try it on an installed release copy: quit unflub, run
+  `unflub.exe --test-panic` with `UNFLUB_TEST_PANIC=1` (panics 5 s after start; report tagged `test_panic`, not counted
+  in usage stats; a real hook, so never in automation).
 - UI Automation (and MSAA) queries switch on Chromium's accessibility tree, costing CPU and memory in Chrome and Electron.
   The adapter asks UIA only on focus changes, clicks, Tab and Enter. Every field, standard edits included, is secure
   until UIA clears it (#40); a standard edit UIA already cleared stays cleared for Enter or a click in the same HWND.

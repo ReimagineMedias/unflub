@@ -78,6 +78,7 @@ pub fn set_pause(app: &AppHandle, pause: Pause) {
         task.abort();
     }
     *state.controls.pause.lock().unwrap() = pause;
+    crate::relaunch::note_pause(pause);
     if let Pause::Until(deadline) = pause {
         let app = app.clone();
         *timer = Some(tauri::async_runtime::spawn(async move {

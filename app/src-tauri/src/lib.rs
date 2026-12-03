@@ -16,6 +16,7 @@ mod managed;
 mod manifest;
 mod migrations;
 mod net;
+mod relaunch;
 mod remote;
 mod settings;
 mod stats;
@@ -894,6 +895,7 @@ fn stop_engine(app: &AppHandle) {
 }
 
 fn stop_on_exit(app: &AppHandle) {
+    relaunch::stop();
     if let Some(state) = app.try_state::<AppState>() {
         state
             .stopping
@@ -1246,14 +1248,24 @@ pub fn run() {
     #[cfg(windows)]
     unflub_engine::disable_windows_crash_reporting();
     let perf_idle = perf_idle_dir(std::env::args());
+    let after_crash = relaunch::after_crash_pid(std::env::args());
+    // The crashed copy may still hold the single-instance lock for a moment.
+    #[cfg(windows)]
+    if let Some(pid) = after_crash {
+        relaunch::wait_for_exit(pid, relaunch::WAIT_FOR_EXIT);
+    }
+    let after_crash = after_crash.is_some();
     let mut builder = tauri::Builder::default();
     #[cfg(windows)]
     {
         builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
     }
     if perf_idle.is_none() {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            open_settings(app, None)
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // A crash relaunch that finds unflub already running leaves it as it is.
+            if !args.iter().any(|a| a == relaunch::AFTER_CRASH_ARG) {
+                open_settings(app, None)
+            }
         }));
     }
     let app = builder
@@ -1292,9 +1304,21 @@ pub fn run() {
                 },
             };
             app.manage(info);
+            let relaunch = relaunch::Relaunch::new(
+                relaunch::allowed(
+                    perf_idle.is_some(),
+                    cfg!(debug_assertions),
+                    info.login_allowed,
+                ),
+                &local_dir,
+            );
             // First, so a panic anywhere after this leaves a report.
-            let (crashes, crashed_last_time) =
-                crash::install(&data_dir, &version, info.managed.disable_crash_reports);
+            let (crashes, count_crash) = crash::install(
+                &data_dir,
+                &version,
+                info.managed.disable_crash_reports,
+                relaunch,
+            );
             app.manage(crashes);
             diagnostics::init(&local_dir);
             // Before 0.2 these were in the roaming folder with the settings (#120).
@@ -1318,7 +1342,7 @@ pub fn run() {
                 local_dir.clone(),
                 info.managed.effective(settings.clone()).share_usage_stats,
             );
-            if crashed_last_time {
+            if count_crash {
                 usage.crash();
             }
             usage.start_paused(!settings.enabled);
@@ -1373,6 +1397,17 @@ pub fn run() {
             );
             *app.state::<AppState>().engine.lock().unwrap() = Some(engine);
             build_tray(handle, enabled)?;
+            // A crash relaunch keeps the crashed copy's pause.
+            let pause = relaunch::pause_from_args(
+                std::env::args(),
+                std::time::Instant::now(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs()),
+            );
+            if pause.active() && enabled {
+                controls::set_pause(handle, pause);
+            }
             #[cfg(windows)]
             {
                 controls::sync_shortcut(handle);
@@ -1414,8 +1449,27 @@ pub fn run() {
             usage::spawn(handle.clone());
             let background = std::env::args().any(|a| a == BACKGROUND_ARG);
             let welcome = !current_settings(handle).onboarded;
-            if perf_idle.is_none() && (first_run || welcome || !background || updated) {
+            // A crash relaunch stays in the tray, where a waiting crash report shows as usual,
+            // unless the first-run tour wasn't finished.
+            let show = if after_crash {
+                welcome
+            } else {
+                first_run || welcome || !background || updated
+            };
+            if perf_idle.is_none() && show {
                 open_settings(handle, updated.then_some("about"));
+            }
+            if relaunch::test_panic_requested(
+                std::env::args(),
+                std::env::var_os(relaunch::TEST_PANIC_ENV),
+            ) {
+                let _ = std::thread::Builder::new()
+                    .name("unflub-test-panic".into())
+                    .spawn(|| {
+                        std::thread::sleep(std::time::Duration::from_secs(5));
+                        relaunch::mark_test_panic();
+                        panic!("{} asked for a panic", relaunch::TEST_PANIC_ARG);
+                    });
             }
             Ok(())
         })

@@ -19,6 +19,7 @@
 //! thread, never the message, with the home folder already cut out. [`take_engine_report`]
 //! turns it into a pending report here, under exactly the same rules as the app's own.
 
+use crate::relaunch::Relaunch;
 use sentry::protocol::{DebugMeta, Event};
 use serde_json::Value;
 use std::{
@@ -76,9 +77,16 @@ impl Crashes {
 pub const ENGINE_MARKER: &str = "engine-crash.json";
 
 /// Install the panic hook and look for a report from the last run. Call once, early in setup.
-/// Returns the state to manage and whether the last run crashed. Under the
-/// `DisableCrashReports` policy a report is only counted, never kept for sending.
-pub fn install(dir: &Path, version: &str, disabled: bool) -> (Crashes, bool) {
+/// Returns the state to manage and whether the last run crashed, not counting a `--test-panic`
+/// (`relaunch.rs`), whose report is tagged `test_panic`. Under the
+/// `DisableCrashReports` policy a report is only counted, never kept for sending. With
+/// `relaunch`, a panic starts a new copy after the report is written (`relaunch.rs`).
+pub fn install(
+    dir: &Path,
+    version: &str,
+    disabled: bool,
+    relaunch: Option<Relaunch>,
+) -> (Crashes, bool) {
     let pending_path = dir.join("crash-pending.json");
     let crashed_last_time = pending_path.exists();
     let release = format!("unflub@{version}");
@@ -87,13 +95,23 @@ pub fn install(dir: &Path, version: &str, disabled: bool) -> (Crashes, bool) {
     std::panic::set_hook(Box::new(move |info| {
         // Keep the first report if several threads panic at once.
         if !path.exists() {
-            let event = event_from_panic(info, &release, home.as_deref());
+            let mut event = event_from_panic(info, &release, home.as_deref());
+            if crate::relaunch::is_test_panic() {
+                event
+                    .tags
+                    .insert(crate::relaunch::TEST_PANIC_TAG.into(), "true".into());
+            }
             if let Ok(bytes) = serde_json::to_vec(&event) {
                 if let Some(dir) = path.parent() {
                     let _ = fs::create_dir_all(dir);
                 }
                 let _ = fs::write(&path, bytes);
             }
+        }
+        // Only for aborting release builds (`relaunch::allowed`), so a caught panic never
+        // starts a second copy.
+        if let Some(relaunch) = &relaunch {
+            relaunch.after_panic();
         }
         // The default hook prints the panic payload, which can contain practice-box input.
         #[cfg(all(windows, panic = "abort"))]
@@ -105,6 +123,7 @@ pub fn install(dir: &Path, version: &str, disabled: bool) -> (Crashes, bool) {
         // With unwinding enabled the caller can still catch the panic. In an aborting build,
         // a failed TerminateProcess falls back to Rust's abort with WER disabled at startup.
     }));
+    let test_panic = crashed_last_time && is_test_report(&pending_path);
     let has_report = crashed_last_time && enabled() && !disabled;
     if crashed_last_time && !has_report {
         // Counted by the caller; nothing to send it to.
@@ -118,8 +137,13 @@ pub fn install(dir: &Path, version: &str, disabled: bool) -> (Crashes, bool) {
             release: format!("unflub@{version}"),
             disabled,
         },
-        crashed_last_time,
+        crashed_last_time && !test_panic,
     )
+}
+
+/// The report came from `--test-panic`.
+fn is_test_report(path: &Path) -> bool {
+    read_report(path).is_some_and(|event| event.tags.contains_key(crate::relaunch::TEST_PANIC_TAG))
 }
 
 /// Turn a marker left by a panicking engine into a pending report, if crash reports can be
@@ -512,6 +536,23 @@ mod tests {
         assert!(prepared.contexts.contains_key("rust"));
         assert!(prepared.server_name.is_none());
         assert_eq!(prepared.tags["process"], "unflub-engine");
+    }
+
+    #[test]
+    fn test_panics_are_recognised_by_their_tag() {
+        let dir = std::env::temp_dir().join(format!("unflub-test-panic-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("crash-pending.json");
+        let mut event = Event::default();
+        fs::write(&path, serde_json::to_vec(&event).unwrap()).unwrap();
+        assert!(!is_test_report(&path));
+        event
+            .tags
+            .insert(crate::relaunch::TEST_PANIC_TAG.into(), "true".into());
+        fs::write(&path, serde_json::to_vec(&event).unwrap()).unwrap();
+        assert!(is_test_report(&path));
+        assert!(!is_test_report(&dir.join("missing.json")));
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
