@@ -839,22 +839,17 @@ fn observe(app: &AppHandle, event: Observed) {
                 refresh_tray(app);
             }
         }
-        Observed::EngineCrashed { panicked } => {
+        Observed::EngineCrashed { crashed } => {
             set_interference(app, false);
             // A panic left a marker for the opt-in crash report; other exits leave none.
-            let marker = crash::take_engine_report(app);
-            if counts_as_crash(panicked, marker) {
+            crash::take_engine_report(app);
+            // `engine::counts_as_crash`: not a restart after a missed heartbeat, a pipe failure
+            // or a failed handshake. The contract has no field for those restarts.
+            if crashed {
                 usage.crash();
             }
         }
     }
-}
-
-/// Does an engine exit count in the usage report's `health.crashes`? Only a panic (exit code 101,
-/// or the marker its panic hook leaves): not a restart after a missed heartbeat, a pipe failure
-/// or a failed handshake. The contract has no field for those restarts.
-fn counts_as_crash(panicked: bool, marker: bool) -> bool {
-    panicked || marker
 }
 
 /// Is an undone pair counted toward learning? Only while learning is on, never for the user's
@@ -1531,17 +1526,6 @@ mod tests {
         assert!(!keep_word_in_stats(true, false, false), "terminal");
         assert!(!keep_word_in_stats(true, true, true), "shortcut");
         assert!(!keep_word_in_stats(false, false, true), "setting off");
-    }
-
-    /// #229: the usage report counts panics, not restarts after a hang.
-    #[test]
-    fn only_a_panic_counts_as_a_crash() {
-        assert!(counts_as_crash(true, false), "exit code 101");
-        assert!(counts_as_crash(false, true), "panic marker");
-        assert!(
-            !counts_as_crash(false, false),
-            "heartbeat restart or handshake exit"
-        );
     }
 
     /// Review finding 5: undone pairs are only counted when learning will use them.

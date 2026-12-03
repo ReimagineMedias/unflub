@@ -85,10 +85,10 @@ pub enum Observed {
     /// Counts and timings from the engine for the usage stats.
     UsageCounts(crate::usage::EngineCounts),
     /// The engine process ended without being asked to. It is restarted with backoff.
-    /// `panicked`: it exited with the panic code ([`panicked`]). An engine we ended because it
-    /// stopped answering, or one that quit on its own (a failed handshake), did not crash.
+    /// `crashed`: it really crashed ([`counts_as_crash`]). An engine we ended because it stopped
+    /// answering, or one that quit on its own (a failed handshake), did not.
     EngineCrashed {
-        panicked: bool,
+        crashed: bool,
     },
     /// The engine paused itself because its injected input stopped coming back (another
     /// program is interfering with keyboard input), or (`!active`) it works again.
@@ -205,12 +205,17 @@ pub fn backoff(failures: u32) -> Duration {
     Duration::from_secs(1u64 << shift).min(MAX)
 }
 
-/// `unflub-engine`'s exit code after a panic (`crash::PANIC_EXIT` in that binary).
-const PANIC_EXIT: i32 = 101;
+/// The exit codes `unflub-engine` chooses itself: 0 after a shutdown or the pipe closing, 1 if
+/// it can't start its thread, 2 for bad arguments, 3 for a failed handshake (`main.rs`,
+/// `runtime.rs`). A panic ends it with 101 (`crash::PANIC_EXIT`).
+const OWN_EXIT_CODES: [i32; 4] = [0, 1, 2, 3];
 
-/// Did the engine end with a panic, going by its exit code?
-pub fn panicked(exit_code: Option<i32>) -> bool {
-    exit_code == Some(PANIC_EXIT)
+/// Does an engine exit count in the usage report's `health.crashes`? Any exit code the engine
+/// doesn't choose itself (a panic's 101, an access violation, a stack overflow, a fail-fast
+/// abort), or the marker a panic leaves. Not an exit with one of its own codes, and not
+/// `exit_code: None`, an engine the app killed (it stopped answering or its pipe failed).
+pub fn counts_as_crash(exit_code: Option<i32>, marker: bool) -> bool {
+    marker || exit_code.is_some_and(|code| !OWN_EXIT_CODES.contains(&code))
 }
 
 /// A run at least this long counts as healthy: the next crash starts the backoff over.
@@ -591,7 +596,11 @@ mod host {
             if let Some(reader) = running.reader.take() {
                 let _ = reader.join();
             }
-            (self.observer)(Observed::EngineCrashed { panicked: false });
+            // Killed by us, so no exit code of its own; only a panic's marker makes it a crash.
+            let marker = self.marker_exists();
+            (self.observer)(Observed::EngineCrashed {
+                crashed: super::counts_as_crash(None, marker),
+            });
             self.failures = failures_after(self.failures, running.started.elapsed());
             self.schedule_restart();
         }
@@ -795,12 +804,19 @@ mod host {
             let code = status.and_then(|s| s.code());
             diagnostics::record(code.map_or(Event::EngineTerminated, Event::EngineExit));
             if crashed {
+                // A wait that timed out (the app killed it) has no code of its own.
+                let marker = self.marker_exists();
                 (self.observer)(Observed::EngineCrashed {
-                    panicked: super::panicked(code),
+                    crashed: super::counts_as_crash(code, marker),
                 });
             }
             self.failures = failures_after(self.failures, running.started.elapsed());
             self.schedule_restart();
+        }
+
+        /// Did a panicking engine leave its marker? `crash.rs` reads and removes it afterwards.
+        fn marker_exists(&self) -> bool {
+            self.launch.as_ref().is_some_and(|l| l.crash_file.exists())
         }
 
         /// Ask the engine to stop, then make sure it has.
@@ -1135,11 +1151,21 @@ mod tests {
         assert_eq!(failures_after(9, STABLE_RUN), 1);
     }
 
+    /// #229: the engine's own exit codes and a kill by the app are not crashes; a panic, an
+    /// access violation, a stack overflow or a fail-fast abort is, and so is a panic's marker.
     #[test]
-    fn only_the_panic_exit_code_is_a_crash() {
-        assert!(panicked(Some(101)));
-        for other in [None, Some(0), Some(1), Some(2), Some(-1)] {
-            assert!(!panicked(other), "{other:?}");
+    fn crashes_are_exits_the_engine_did_not_choose() {
+        // Windows NTSTATUS codes as `ExitStatus::code` gives them.
+        let access_violation = 0xC000_0005_u32 as i32;
+        let stack_overflow = 0xC000_00FD_u32 as i32;
+        let fail_fast = 0xC000_0409_u32 as i32;
+        for code in [Some(0), Some(1), Some(2), Some(3), None] {
+            assert!(!counts_as_crash(code, false), "{code:?}");
+            assert!(counts_as_crash(code, true), "{code:?} with a marker");
+        }
+        for code in [101, access_violation, stack_overflow, fail_fast, -1] {
+            assert!(counts_as_crash(Some(code), false), "{code:#x}");
+            assert!(counts_as_crash(Some(code), true), "{code:#x} with a marker");
         }
     }
 
@@ -1199,7 +1225,7 @@ mod tests {
         expect_availability(true); // Pipe closed. The tray must show the failure.
         assert_eq!(
             rx.recv_timeout(wait),
-            Ok(Observed::EngineCrashed { panicked: true }),
+            Ok(Observed::EngineCrashed { crashed: true }),
             "exit code 101"
         );
         assert!(marker.exists(), "the panic left its marker");
@@ -1210,7 +1236,7 @@ mod tests {
         expect_availability(true); // It crashed again.
         assert_eq!(
             rx.recv_timeout(wait),
-            Ok(Observed::EngineCrashed { panicked: true }),
+            Ok(Observed::EngineCrashed { crashed: true }),
             "exit code 101"
         );
         assert!(
