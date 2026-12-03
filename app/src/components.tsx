@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { openExternal } from "./api";
 import { t } from "./i18n";
+import { hasShortcut } from "./dictionary";
 import { focusAfterRemoval, segmentTarget } from "./keyboard";
 import { barClass } from "./layout";
 import type { ExternalUrl } from "./links";
@@ -333,10 +334,13 @@ export function RuleList({ rules, onChange, onCommit }: {
   const list = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const refocus = useRemovalFocus(() => list.current?.querySelectorAll<HTMLButtonElement>("div.rule > .icon-btn"), field);
+  const hintId = useId();
+  // Adding never replaces a shortcut: the existing one is edited in the list instead.
+  const duplicate = hasShortcut(rules, from.trim());
   const add = () => {
     const f = from.trim(), to = target.trim();
-    if (!f || !to) return;
-    onChange([...rules.filter(([k]) => k.toLowerCase() !== f.toLowerCase()), [f, to]]);
+    if (!f || !to || duplicate) return;
+    onChange([...rules, [f, to]]);
     setFrom("");
     setTarget("");
   };
@@ -360,11 +364,15 @@ export function RuleList({ rules, onChange, onCommit }: {
         </div>
       ))}
       <form className="rule" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <input ref={field} value={from} onChange={(e) => setFrom(e.target.value)} placeholder={t("dictionary.shortcuts.fromPlaceholder")} aria-label={t("dictionary.shortcuts.newTyped")} maxLength={LIMITS.word} spellCheck={false} />
+        <input ref={field} value={from} onChange={(e) => setFrom(e.target.value)} placeholder={t("dictionary.shortcuts.fromPlaceholder")} aria-label={t("dictionary.shortcuts.newTyped")} maxLength={LIMITS.word} spellCheck={false}
+          aria-invalid={duplicate ? true : undefined} aria-describedby={duplicate ? hintId : undefined} />
         <span className="arrow">→</span>
         <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder={t("dictionary.shortcuts.toPlaceholder")} aria-label={t("dictionary.shortcuts.newBecomes")} maxLength={LIMITS.replacement} spellCheck={false} />
-        <button className="btn" type="submit" aria-label={t("dictionary.shortcuts.add")} disabled={!from.trim() || !target.trim()}>{t("common.add")}</button>
+        <button className="btn" type="submit" aria-label={t("dictionary.shortcuts.add")} disabled={duplicate || !from.trim() || !target.trim()}>{t("common.add")}</button>
       </form>
+      <div id={hintId} aria-live="polite">
+        {duplicate && <small className="muted chip-hint">{t("dictionary.shortcuts.duplicate")}</small>}
+      </div>
     </div>
   );
 }

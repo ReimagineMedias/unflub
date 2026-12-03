@@ -5,6 +5,10 @@ export const trimWord = (word: string): string => word.replace(/^\p{White_Space}
 /** Matches how the engine keys the personal dictionary and shortcut triggers. */
 export const wordKey = (word: string): string => trimWord(word).toLowerCase().replace(/\u2019/g, "'");
 
+/** Whether a shortcut with this trigger already exists (keyed like the engine: case and apostrophes). */
+export const hasShortcut = (rules: readonly (readonly [string, string])[], trigger: string): boolean =>
+  rules.some(([existing]) => wordKey(existing) === wordKey(trigger));
+
 export const isDictionaryToken = (value: unknown): value is string => typeof value === "string"
   && value.length > 0 && Array.from(value).length <= LIMITS.word
   && !/[\p{White_Space}\p{Cc}\p{Cs}]/u.test(value);
