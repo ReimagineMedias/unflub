@@ -183,7 +183,7 @@ export const en = {
   "dictionary.words": "Your words",
   "dictionary.words.hint": "Names, slang, product names. Words you undo land here too.",
   "dictionary.words.placeholder": "Add a word",
-  "dictionary.words.add": "Word to add to your words",
+  "dictionary.words.add": "Add a word to your words",
   "dictionary.words.empty": "No words yet.",
   "dictionary.words.search": "Search your words",
   "dictionary.words.noMatches": "No matching words.",
