@@ -103,10 +103,11 @@ import TurnstileNotice from "./TurnstileNotice.astro";
   }
 
   .copy {
+    --gap: clamp(12px, 2vh, 22px);
     display: grid;
     justify-items: center;
     text-align: center;
-    gap: clamp(12px, 2vh, 22px);
+    gap: var(--gap);
   }
 
   /* Short laptop screens: a slightly smaller slogan, so the chat's message box is on the first screen. */
@@ -160,9 +161,15 @@ import TurnstileNotice from "./TurnstileNotice.astro";
     justify-content: center;
   }
 
+  /* The Turnstile notice (production only) is one line under the fine print, and the studio rises to meet it, so
+     the chat's message box stays on the first screen at 1280x720. */
   .copy :global(.hero-notice) {
-    margin-top: -8px;
-    max-width: 40em;
+    margin-top: calc(2px - var(--gap));
+    max-width: 60em;
+  }
+
+  .hero:has(.hero-notice) .studio {
+    margin-top: clamp(6px, 1vh, 28px);
   }
 
   .fine {

@@ -22,7 +22,7 @@ import TurnstileNotice from "../components/TurnstileNotice.astro";
         <h2 id="os-windows">Windows</h2>
         <p>Windows 10 and 11. Version {SITE.version}. unflub fixes English for now.</p>
       </div>
-      <div class="get">
+      <div class="get" data-dl-keep>
         <DownloadButton />
         <a class="more" href={SITE.releases}>All versions</a>
         <TurnstileNotice class="get-notice" />
@@ -130,8 +130,9 @@ import TurnstileNotice from "../components/TurnstileNotice.astro";
     gap: 10px;
   }
 
+  /* Two lines beside the button, not three. */
   .get :global(.get-notice) {
-    max-width: 26em;
+    max-width: 32em;
     text-align: center;
   }
 
@@ -162,6 +163,10 @@ import TurnstileNotice from "../components/TurnstileNotice.astro";
 
     .get {
       justify-items: start;
+    }
+
+    .get :global(.get-notice) {
+      text-align: start;
     }
   }
 </style>

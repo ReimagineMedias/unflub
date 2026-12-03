@@ -44,10 +44,12 @@ export const arch: Promise<Arch | null> = (async () => {
 })();
 if (os === "windows") void arch.then((a) => (document.documentElement.dataset["arch"] = a ?? "x86_64"));
 
-const relabel = (full: (a: HTMLAnchorElement) => string, short: string): void => {
+/** `keep`: leave buttons under [data-dl-keep] alone, like the Windows card on /download/, which a Mac or Linux
+    visitor may want for another PC. */
+const relabel = (full: (a: HTMLAnchorElement) => string, short: string, keep = false): void => {
   for (const a of document.querySelectorAll<HTMLAnchorElement>("a[data-dl]")) {
     const label = a.querySelector("[data-dl-label]");
-    if (!label) continue;
+    if (!label || (keep && a.closest("[data-dl-keep]"))) continue;
     label.textContent = a.dataset["dl"] === "short" ? short : full(a);
     a.href = "/download/";
   }
@@ -57,7 +59,7 @@ const relabel = (full: (a: HTMLAnchorElement) => string, short: string): void =>
 
 if (os === "mac" || os === "linux") {
   const name = os === "mac" ? "Mac" : "Linux";
-  relabel(() => `Coming soon for ${name}`, "Get unflub");
+  relabel(() => `Coming soon for ${name}`, "Get unflub", true);
 }
 
 if (os === "mobile") {
