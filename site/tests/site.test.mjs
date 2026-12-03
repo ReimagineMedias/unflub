@@ -342,6 +342,17 @@ test("Everywhere on a short phone: the email shows Send and the app tabs stay on
   assert.match(short[1], /\.mail-body[^{]*\{[^}]*padding-top:/, "tighter email body");
 });
 
+test("the Sections menu closes when Tab takes focus out of it", () => {
+  // In the header's bundled script (pages carry no inline scripts), not on a blur to nowhere.
+  const header = readFileSync(new URL("../src/components/Header.astro", import.meta.url), "utf8");
+  const script = header.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? "";
+  assert.match(
+    script,
+    /menu\.addEventListener\("focusout",[\s\S]*?relatedTarget[\s\S]*?!menu\.contains\(next\)\) menu\.open = false/,
+    "focusout to outside the menu closes it",
+  );
+});
+
 test("download layout: the Windows card keeps its button and the check never covers its status", () => {
   // Mac and Linux visitors may want unflub for another PC: the Windows card's button is never relabelled.
   const card = pages.get("/download/").querySelector("[data-dl-keep]");
