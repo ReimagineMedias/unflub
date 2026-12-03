@@ -48,12 +48,8 @@ if (app) {
     s.addEventListener("click", () => s.setAttribute("aria-checked", String(s.getAttribute("aria-checked") !== "true")));
   }
 
-  const hint = app.querySelector<HTMLElement>("[data-engine-hint]");
-  segmented(app.querySelector("[data-engine]"), (_v, b) => {
-    if (hint) hint.textContent = b.dataset["hint"] ?? "";
-  });
-  // The other choices only move their pressed button.
-  for (const group of app.querySelectorAll(".seg:not([data-engine]):not([data-mode-pick]):not([data-pill-style])")) {
+  // These choices only move their pressed button.
+  for (const group of app.querySelectorAll(".seg:not([data-mode-pick]):not([data-pill-style])")) {
     segmented(group, () => undefined);
   }
 
@@ -65,7 +61,7 @@ if (app) {
     range.addEventListener("input", () => {
       const v = Number(range.value);
       let text = range.value;
-      if (d["format"] === "confidence") text = (v < 0.35 ? d["eager"] : v > 0.75 ? d["cautious"] : d["balanced"]) ?? "";
+      if (d["format"] === "confidence") text = (v < 0.35 ? d["eager"] : v > 0.75 ? d["cautious"] : d["moderate"]) ?? "";
       if (d["format"] === "letters") text = fill(v === 1 ? d["one"] : d["many"], "n", String(v));
       if (d["format"] === "percent") text = `${Math.round(v * 100)}%`;
       if (d["format"] === "seconds") text = fill(d["unit"], "s", (v / 1000).toFixed(1));

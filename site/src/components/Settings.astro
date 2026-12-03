@@ -38,10 +38,10 @@ const pillStyles: { value: string; label: StringKey }[] = [
 ];
 
 /** The three modes on the main row, as in App.tsx's MAIN_MODES; the single-engine ones live under Advanced. */
-const engines: { value: string; label: StringKey; hint: StringKey; tip: StringKey }[] = [
-  { value: "both", label: "correction.engine.careful", hint: "correction.engine.careful.hint", tip: "correction.engine.careful.tip" },
-  { value: "balanced", label: "correction.engine.balanced", hint: "correction.engine.balanced.hint", tip: "correction.engine.balanced.tip" },
-  { value: "aggressive", label: "correction.engine.phone", hint: "correction.engine.phone.hint", tip: "correction.engine.phone.tip" },
+const engines: { value: string; label: StringKey; tip: StringKey }[] = [
+  { value: "both", label: "correction.engine.careful", tip: "correction.engine.careful.tip" },
+  { value: "balanced", label: "correction.engine.balanced", tip: "correction.engine.balanced.tip" },
+  { value: "aggressive", label: "correction.engine.phone", tip: "correction.engine.phone.tip" },
 ];
 const singleEngine: { label: StringKey; tip: StringKey }[] = [
   { label: "correction.single.off", tip: "correction.single.off.tip" },
@@ -146,11 +146,11 @@ const apps = ["windowsterminal.exe", "powershell.exe", "cmd.exe", "wsl.exe", "ke
             <p class="app-lead">{t("correction.lead")}</p>
             <div class="card">
               <div class="row stack">
-                <div class="label"><span>{t("correction.engine")}</span><small data-engine-hint>{t("correction.engine.careful.hint")}</small></div>
+                <div class="label"><span>{t("correction.engine")}</span></div>
                 <div class="seg" role="group" aria-label={t("correction.engine")} data-engine>
                   {
                     engines.map((e, i) => (
-                      <button type="button" aria-pressed={i === 0 ? "true" : "false"} data-value={e.value} data-hint={t(e.hint)} title={t(e.tip)}>
+                      <button type="button" aria-pressed={i === 0 ? "true" : "false"} data-value={e.value} title={t(e.tip)}>
                         {t(e.label)}
                       </button>
                     ))
@@ -170,10 +170,10 @@ const apps = ["windowsterminal.exe", "powershell.exe", "cmd.exe", "wsl.exe", "ke
                     aria-label={t("correction.confidence")}
                     data-format="confidence"
                     data-eager={t("correction.confidence.eager")}
-                    data-balanced={t("correction.confidence.balanced")}
+                    data-moderate={t("correction.confidence.moderate")}
                     data-cautious={t("correction.confidence.cautious")}
                   />
-                  <output for="demo-confidence">{t("correction.confidence.balanced")}</output>
+                  <output for="demo-confidence">{t("correction.confidence.moderate")}</output>
                 </div>
               </div>
               <div class="row">
