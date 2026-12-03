@@ -349,6 +349,26 @@ test("subpages keep muted leads, clear the nav and hold the comparison table's f
   assert.match(css("/alternatives/"), /thead[^{]*:first-child\{[^}]*position:sticky/, "sticky corner cell");
 });
 
+test("polish: readable keycap and line numbers, FAQ hover, a soft chat edge, distinct GitHub links", () => {
+  const css = pages
+    .get("/")
+    .querySelectorAll("style")
+    .map((s) => s.textContent)
+    .join("\n");
+  // #e8b4a6 is 5.0:1 on its own 16% tint over the capsule; #e0a595 was 4.4:1.
+  assert.match(css, /--keycap:#e8b4a6/, "keycap is AA");
+  // Code line numbers use the full muted colour (5.6:1), not 60% of it (2.5:1).
+  assert.match(css, /\.ed-code[^{]*li[^{]*:before\{[^}]*color:var\(--win-muted\)/, "line numbers are AA");
+  assert.match(css, /summary[^{,]*:hover h3[^{]*\{[^}]*color:var\(--muted\)/, "FAQ questions react to hover");
+  assert.match(css, /\.log[^{]*\{[^}]*mask-image:linear-gradient/, "the hero chat fades its oldest message");
+  // The two "Watch releases" links on /download/ say which system they are for.
+  const names = pages
+    .get("/download/")
+    .querySelectorAll(".os a.btn-quiet")
+    .map((a) => a.getAttribute("aria-label") ?? a.textContent.trim());
+  assert.equal(new Set(names).size, names.length, `duplicate link names: ${names.join(" | ")}`);
+});
+
 test("vercel.json serves dist with trailing slashes and the production headers", () => {
   const cfg = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
   assert.equal(cfg.outputDirectory, "dist");

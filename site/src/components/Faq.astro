@@ -51,6 +51,15 @@ import { FAQ } from "../data/faq";
     border-radius: 8px;
   }
 
+  summary h3 {
+    transition: color 0.15s ease;
+  }
+
+  /* Hover feedback in the muted brown, which keeps AA on white (the rose would not). */
+  summary:hover h3 {
+    color: var(--muted);
+  }
+
   summary::-webkit-details-marker {
     display: none;
   }
