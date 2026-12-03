@@ -208,6 +208,24 @@ pub const SCANCODE_CONSOLES: &[&str] = &[
     "uvnc_viewer.exe",
 ];
 
+/// Remote desktop clients. UI Automation sees the whole remote session as one surface that is
+/// never a password field, so a remote password box or terminal prompt can't be detected:
+/// never corrected, whatever the exclude list says, and no words kept (#67). VNC viewers are in
+/// [`SCANCODE_CONSOLES`].
+pub const REMOTE_CLIENTS: &[&str] = &[
+    "mstsc.exe",    // Remote Desktop Connection
+    "msrdc.exe",    // Remote Desktop client session
+    "msrdcw.exe",   // Remote Desktop client window
+    "wfica32.exe",  // Citrix Workspace session
+    "cdviewer.exe", // Citrix Desktop Viewer
+    "anydesk.exe",
+    "teamviewer.exe",
+    "parsecd.exe",
+    "rustdesk.exe",
+    "mremoteng.exe", // mRemoteNG, which hosts RDP and VNC sessions in its own window
+    "rdcman.exe",    // Sysinternals Remote Desktop Connection Manager, same
+];
+
 /// Terminals and SSH clients the default exclude list doesn't have. A password prompt there
 /// can't be detected (it is just text after Enter), so they are never corrected (review S4).
 /// The usual Windows consoles are in the user's exclude list instead (see
@@ -250,6 +268,8 @@ const DEFAULT_EXCLUDED_TERMINALS: &[&str] = &[
 pub fn never_correct(app: &str) -> Option<&'static str> {
     if SCANCODE_CONSOLES.contains(&app) {
         Some("virtual machine or remote console")
+    } else if REMOTE_CLIENTS.contains(&app) {
+        Some("remote desktop")
     } else if TERMINAL_APPS.contains(&app) {
         Some("terminal")
     } else {
@@ -263,9 +283,10 @@ pub fn is_terminal_app(app: &str) -> bool {
 }
 
 /// May the local Stats page keep the words of a fix made in `app`? Never for terminals (the
-/// "word" may be a password typed at a prompt) or when the app is unknown.
+/// "word" may be a password typed at a prompt), apps unflub never corrects (remote desktops,
+/// VM consoles), or when the app is unknown.
 pub fn keep_words(app: Option<&str>) -> bool {
-    app.is_some_and(|a| !is_terminal_app(a))
+    app.is_some_and(|a| !is_terminal_app(a) && never_correct(a).is_none())
 }
 
 /// A UI Automation class name of a terminal's input inside an otherwise ordinary app: xterm.js,
@@ -413,13 +434,39 @@ pub fn may_hold_backspace(replayed: bool) -> bool {
     !replayed
 }
 
-/// Primary-language ids of layouts that normally come with an IME (Chinese, Japanese, Korean).
-/// Keys there are IME composition input, not the text that ends up in the field.
+/// Primary-language ids (`LANG_*` in `Win32::System::SystemServices`) that Windows ships an
+/// input method for: a TSF text service registered under `HKLM\SOFTWARE\Microsoft\CTF\TIP`
+/// for that language on Windows 11 (checked on build 26300). Keys typed through one are
+/// composition input, not the text that ends up in the field: Vietnamese Telex turns
+/// `tieengs` into `tiếng` (#191). The hook only knows the layout's language, not whether its
+/// input method is the one in use, so the whole language is skipped (fail closed). That costs
+/// little: apart from Vietnamese, these languages' plain keyboards type a non-Latin script the
+/// English engine never fixes.
+const IME_LANGUAGES: &[u16] = &[
+    0x04, // LANG_CHINESE: Pinyin, Wubi, Bopomofo, Changjie, Quick, Array, DaYi
+    0x11, // LANG_JAPANESE: Microsoft IME
+    0x12, // LANG_KOREAN: Microsoft IME, Old Hangul
+    0x2A, // LANG_VIETNAMESE: Vietnamese Telex, Vietnamese Number Key-Based (VNI)
+    0x39, // LANG_HINDI: Hindi Phonetic
+    0x45, // LANG_BENGALI: Bangla Phonetic
+    0x46, // LANG_PUNJABI: Punjabi Phonetic
+    0x47, // LANG_GUJARATI: Gujarati Phonetic
+    0x48, // LANG_ORIYA: Odia Phonetic
+    0x49, // LANG_TAMIL: Tamil Phonetic
+    0x4A, // LANG_TELUGU: Telugu Phonetic
+    0x4B, // LANG_KANNADA: Kannada Phonetic
+    0x4C, // LANG_MALAYALAM: Malayalam Phonetic
+    0x4E, // LANG_MARATHI: Marathi Phonetic
+    0x5E, // LANG_AMHARIC: Amharic Input Method
+    0x61, // LANG_NEPALI: Hindi Phonetic
+    0x73, // LANG_TIGRINYA: Tigrinya Input Method
+    0x78, // LANG_YI: Yi Input Method
+];
+
+/// Is `langid` (a layout's language id) one of [`IME_LANGUAGES`]? Keys there are IME
+/// composition input, not the text that ends up in the field.
 pub fn is_ime_language(langid: u16) -> bool {
-    const LANG_CHINESE: u16 = 0x04;
-    const LANG_JAPANESE: u16 = 0x11;
-    const LANG_KOREAN: u16 = 0x12;
-    matches!(langid & 0x3FF, LANG_CHINESE | LANG_JAPANESE | LANG_KOREAN)
+    IME_LANGUAGES.contains(&(langid & 0x3FF))
 }
 
 /// Pairs swallowed key-downs with their key-ups, and spots auto-repeat.
@@ -489,11 +536,42 @@ mod tests {
             assert_eq!(never_correct(app), None, "{app}");
             assert!(!keep_words(Some(app)), "{app}");
         }
-        for app in ["notepad.exe", "slack.exe", "code.exe", "mstsc.exe"] {
+        for app in ["notepad.exe", "slack.exe", "code.exe"] {
             assert_eq!(never_correct(app), None, "{app}");
             assert!(keep_words(Some(app)), "{app}");
         }
         assert!(!keep_words(None), "unknown app keeps no words");
+    }
+
+    /// #67: a password box or terminal prompt in a remote session is invisible here, so remote
+    /// desktop clients are never corrected and keep no words, whatever the exclude list says.
+    #[test]
+    fn remote_desktop_clients_are_never_corrected() {
+        for app in [
+            "mstsc.exe",
+            "msrdc.exe",
+            "msrdcw.exe",
+            "wfica32.exe",
+            "cdviewer.exe",
+            "anydesk.exe",
+            "teamviewer.exe",
+            "parsecd.exe",
+            "rustdesk.exe",
+            "mremoteng.exe",
+            "rdcman.exe",
+        ] {
+            assert_eq!(never_correct(app), Some("remote desktop"), "{app}");
+            assert!(!keep_words(Some(app)), "{app}");
+        }
+        // VNC viewers were already never corrected as remote consoles; they keep no words either.
+        for app in SCANCODE_CONSOLES {
+            assert!(never_correct(app).is_some(), "{app}");
+            assert!(!keep_words(Some(app)), "{app}");
+        }
+        // The hook compares lowercased exe names.
+        assert!(REMOTE_CLIENTS
+            .iter()
+            .all(|a| *a == a.to_lowercase() && a.ends_with(".exe")));
     }
 
     /// Owner live test: only a plain second Backspace keeps the hold for the undo; everything
@@ -896,6 +974,39 @@ mod tests {
         assert!(!is_ime_language(0x0409)); // en-US
         assert!(!is_ime_language(0x040C)); // fr-FR
         assert!(!is_ime_language(0x0407)); // de-DE
+    }
+
+    /// #191, #111: every language Windows ships an input method (a TSF text service) for is
+    /// skipped like Chinese, Japanese and Korean, whichever keyboard of it is in use.
+    #[test]
+    fn languages_with_a_windows_input_method_are_ime_languages() {
+        for (langid, name) in [
+            (0x042A, "vi-VN: Vietnamese Telex, Number Key-Based"),
+            (0x0439, "hi-IN: Hindi Phonetic"),
+            (0x0445, "bn-IN: Bangla Phonetic"),
+            (0x0845, "bn-BD"),
+            (0x0446, "pa-IN: Punjabi Phonetic"),
+            (0x0447, "gu-IN: Gujarati Phonetic"),
+            (0x0448, "or-IN: Odia Phonetic"),
+            (0x0449, "ta-IN: Tamil Phonetic"),
+            (0x044A, "te-IN: Telugu Phonetic"),
+            (0x044B, "kn-IN: Kannada Phonetic"),
+            (0x044C, "ml-IN: Malayalam Phonetic"),
+            (0x044E, "mr-IN: Marathi Phonetic"),
+            (0x0461, "ne-NP: Hindi Phonetic"),
+            (0x045E, "am-ET: Amharic Input Method"),
+            (0x0473, "ti-ET: Tigrinya Input Method"),
+            (0x0478, "ii-CN: Yi Input Method"),
+        ] {
+            assert!(is_ime_language(langid), "{langid:#06x} {name}");
+        }
+        // Latin, Cyrillic, Greek, Arabic, Hebrew and Thai keyboards have no input method: still fixed.
+        for langid in [
+            0x0809, 0x0C0C, 0x0410, 0x0416, 0x0C0A, 0x0413, 0x041D, 0x0415, 0x041F, 0x0405, 0x0419,
+            0x0422, 0x0408, 0x0401, 0x040D, 0x041E, 0x0421, 0x0420,
+        ] {
+            assert!(!is_ime_language(langid), "{langid:#06x}");
+        }
     }
 
     #[test]

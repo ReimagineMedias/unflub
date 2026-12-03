@@ -138,16 +138,25 @@ COM multithreaded apartment:
   Any accessibility query, UIA or MSAA, makes Chromium build its accessibility tree, which
   costs CPU and memory in Chrome and Electron apps. That is why we only ask when focus may
   have moved; a burst of focus events costs one query.
-- **Other skips.** Keyboard layouts for Chinese, Japanese and Korean (IME input) and apps on
-  the exclude list are treated like secure fields. So are, whatever the exclude list says
-  (`policy::never_correct`): virtual machine consoles and VNC viewers (VMware, VirtualBox,
-  Hyper-V's VMConnect, QEMU), which forward scan codes and drop our Unicode text, so a fix
-  would delete the word and type nothing; terminals and SSH clients beyond the default exclude
-  list (PuTTY, KiTTY, MobaXterm, Tabby, Hyper, ConEmu, Termius, Warp and others), where a
-  password prompt can't be detected; and xterm.js terminals inside other apps (VS Code's
-  terminal), found by their UIA class `xterm-helper-textarea`. A fix made in any terminal,
-  including the default-excluded consoles a user takes off the list, never records its words
-  on the local Stats page (`policy::keep_words`).
+- **Other skips.** Keyboard layouts of every language Windows ships an input method for
+  (Chinese, Japanese, Korean, Vietnamese Telex/VNI, the Indic phonetic keyboards, Amharic,
+  Tigrinya, Yi: `policy::IME_LANGUAGES`) and apps on the exclude list are treated like secure
+  fields. The hook knows only the layout's language, so the plain Vietnamese keyboard is
+  skipped too, as is a Latin keyboard used under one of these languages (the US layout under
+  Hindi, HKL `0x04090439`: fail closed); an input method on another language's layout (Pinyin
+  on en-US, third-party ones) is not detected. Also treated like secure fields, whatever the
+  exclude list says (`policy::never_correct`): virtual machine consoles and VNC viewers
+  (VMware, VirtualBox, Hyper-V's VMConnect, QEMU), which forward scan codes and drop our
+  Unicode text, so a fix would delete the word and type nothing; remote desktop clients (Remote
+  Desktop Connection, the Remote Desktop client `msrdc.exe`, Citrix Workspace, AnyDesk,
+  TeamViewer, Parsec, RustDesk, mRemoteNG, Remote Desktop Connection Manager), where UIA sees
+  the remote session as one surface and a remote password box or terminal prompt can't be
+  detected; terminals and SSH clients beyond the default exclude list (PuTTY, KiTTY, MobaXterm,
+  Tabby, Hyper, ConEmu, Termius, Warp and others), where a password prompt can't be detected;
+  and xterm.js terminals inside other apps (VS Code's terminal), found by their UIA class
+  `xterm-helper-textarea`. A fix made in any terminal, including the default-excluded consoles
+  a user takes off the list, never records its words on the local Stats page
+  (`policy::keep_words`), and neither would one in an app unflub never corrects.
 - **Spell checker.** `Check` runs on the hook thread (it is fast). The OS auto-replace lookup
   only reads a cache; misses are looked up in the background and used next time. Learned words
   never go to the Windows dictionary (no `ISpellChecker::Add`, a test enforces it): they are
