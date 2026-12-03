@@ -478,6 +478,9 @@ struct FileState {
     switches: Option<PrivacySwitches>,
     seen: Option<FileStamp>,
     invalid_edit: bool,
+    /// A Ctrl+Alt pause shortcut the file held, turned off at startup since it would block an
+    /// AltGr character (#212). The window says so until a new shortcut is saved.
+    dropped_shortcut: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -650,6 +653,13 @@ impl Store {
                 }
             }
         }
+        // A dropped Ctrl+Alt shortcut is written back off, so the window tells about it once.
+        let dropped = self.lock().dropped_shortcut.is_some();
+        if dropped && migrated_from.is_none() {
+            if let Err(e) = self.save(&settings) {
+                eprintln!("settings: saving the turned-off pause shortcut: {e}");
+            }
+        }
         if let Some(from) = migrated_from {
             // Keep the old file beside the new one, in case the migration got it wrong.
             let _ = fs::copy(
@@ -696,6 +706,8 @@ impl Store {
             });
         match parsed {
             Some(((settings, unread), migrated_from)) => {
+                self.lock().dropped_shortcut =
+                    crate::controls::altgr_chord(&settings.pause_shortcut);
                 let settings = settings.sanitised();
                 if !unread.is_empty() {
                     let keys: Vec<_> = unread.keys().collect();
@@ -762,6 +774,15 @@ impl Store {
             }
         }
         Ok(to)
+    }
+
+    /// The Ctrl+Alt pause shortcut this start turned off, until a new one is saved.
+    pub fn dropped_shortcut(&self) -> Option<String> {
+        self.lock().dropped_shortcut.clone()
+    }
+
+    pub fn forget_dropped_shortcut(&self) {
+        self.lock().dropped_shortcut = None;
     }
 
     fn lock(&self) -> MutexGuard<'_, FileState> {
@@ -1337,6 +1358,33 @@ mod tests {
             })
             .count();
         assert_eq!(temp_files, 0, "no temp file left");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// #212: a Ctrl+Alt pause shortcut from an older version is turned off on load, written
+    /// back off, and remembered once so the window can say why. Other bad bindings are not.
+    #[test]
+    fn a_saved_ctrl_alt_shortcut_is_turned_off_with_a_note_once() {
+        let dir = temp_dir("altgr-shortcut");
+        fs::write(
+            dir.join("settings.json"),
+            br#"{"pauseShortcut":"Ctrl+Alt+Q"}"#,
+        )
+        .unwrap();
+        let store = Store::new(dir.clone());
+        assert_eq!(store.load().pause_shortcut, "");
+        assert_eq!(store.dropped_shortcut().as_deref(), Some("Ctrl+Alt+Q"));
+        store.forget_dropped_shortcut();
+        assert_eq!(store.dropped_shortcut(), None);
+
+        let again = Store::new(dir.clone());
+        assert_eq!(again.load().pause_shortcut, "");
+        assert_eq!(again.dropped_shortcut(), None, "the file now says off");
+
+        fs::write(dir.join("settings.json"), br#"{"pauseShortcut":"Ctrl+A"}"#).unwrap();
+        let other = Store::new(dir.clone());
+        assert_eq!(other.load().pause_shortcut, "");
+        assert_eq!(other.dropped_shortcut(), None, "not an AltGr chord");
         fs::remove_dir_all(dir).unwrap();
     }
 

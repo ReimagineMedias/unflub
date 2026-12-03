@@ -119,11 +119,15 @@ function Banners({ crash, onCrash, interference, update, autoUpdate, onInstall, 
   );
 }
 
-function ShortcutSetting({ binding, unavailable, onPreviewSave }: {
+function ShortcutSetting({ binding, unavailable, dropped, onPreviewSave }: {
   binding: string;
   unavailable: boolean;
+  /** A Ctrl+Alt shortcut turned off at startup; the note stays until a new one is saved. */
+  dropped: string | null;
   onPreviewSave: (settings: Settings) => void;
 }) {
+  // Hidden at once on save; the app clears it too, for the next time the window opens.
+  const [droppedSeen, setDroppedSeen] = useState(false);
   const [draft, setDraft] = useState(binding);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<"invalid" | "altgr" | "save" | null>(null);
@@ -140,6 +144,7 @@ function ShortcutSetting({ binding, unavailable, onPreviewSave }: {
     setError(null);
     try {
       const preview = await setPauseShortcut(draft);
+      setDroppedSeen(true);
       if (preview) onPreviewSave(preview);
     } catch (reason) {
       setError(reason === "invalid" ? "invalid" : "save");
@@ -169,8 +174,10 @@ function ShortcutSetting({ binding, unavailable, onPreviewSave }: {
           {t("general.shortcut.save")}
         </button>
       </form>
-      {(error || unavailable) && (
+      {(error || unavailable) ? (
         <small role="status">{t(error ? ERRORS[error] : "general.shortcut.unavailable")}</small>
+      ) : dropped && !droppedSeen && (
+        <small role="status">{t("general.shortcut.dropped", { shortcut: dropped })}</small>
       )}
     </Row>
   );
@@ -409,7 +416,8 @@ export default function App() {
               </Row>
               {look.platform === "windows" && (
                 <ShortcutSetting binding={s.pauseShortcut}
-                  unavailable={controls.shortcutUnavailable} onPreviewSave={fromApp} />
+                  unavailable={controls.shortcutUnavailable} dropped={controls.droppedShortcut ?? null}
+                  onPreviewSave={fromApp} />
               )}
               <Row label={t("general.login")} hint={info && !info.loginAllowed ? t("general.login.unavailable") : t("general.login.hint")}>
                 <Switch label={t("general.login")} disabled={info ? !info.loginAllowed : false}

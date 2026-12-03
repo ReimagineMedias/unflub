@@ -243,6 +243,12 @@ fn set_pause_shortcut(app: AppHandle, binding: String) -> Result<(), &'static st
         Ok(())
     })
     .map_err(|_| "save")?;
+    // The note about a turned-off Ctrl+Alt shortcut has done its job.
+    let state = app.state::<AppState>();
+    if state.store.dropped_shortcut().is_some() {
+        state.store.forget_dropped_shortcut();
+        controls::emit(&app);
+    }
     #[cfg(windows)]
     if retry {
         queue_ui_refresh(&app, controls::sync_shortcut);

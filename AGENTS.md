@@ -161,7 +161,8 @@ Repo is private until v0.1, then flipped public.
   input before a foreground switch, is excused (UIPI hides it from LL hooks; #135). A failed keyboard reinstall sends
   `KeyboardHookLost`, retried every watchdog tick; the engine turns it into `Ready { hooked: false }` (#143).
 - Preview the settings UI in a plain browser (`cd app; npx vite`): query params `?welcome` (first run), `?page=tour`,
-  `?update=ready&critical`, `?crash`, `?managed`, `?source=scoop`, `?theme=ink&mode=dark`.
+  `?update=ready&critical`, `?crash`, `?managed`, `?source=scoop`, `?theme=ink&mode=dark`, `?shortcut=altgr` (the note
+  about a turned-off Ctrl+Alt pause shortcut).
 - Uninstall: Tauri's NSIS template already deletes `HKCU\...\Run\unflub` (not on `/UPDATE`) and has a "Delete the
   application data" checkbox; `app/src-tauri/windows/installer-hooks.nsh` removes the StartupApproved value and
   `HKCU\Software\Reimagine Media (RMGN)\unflub` (MANUKEY follows `bundle.publisher`), and `install-source`;

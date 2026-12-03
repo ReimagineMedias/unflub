@@ -44,11 +44,13 @@ pub struct Controls {
     target: Mutex<Option<String>>,
 }
 
-#[derive(serde::Serialize, Clone, Copy)]
+#[derive(serde::Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     paused: bool,
     shortcut_unavailable: bool,
+    /// A Ctrl+Alt shortcut the settings file held, turned off at startup (`altgr_chord`).
+    dropped_shortcut: Option<String>,
 }
 
 pub fn paused(app: &AppHandle) -> bool {
@@ -64,6 +66,7 @@ pub fn status(app: &AppHandle) -> Status {
     Status {
         paused: paused(app),
         shortcut_unavailable: shortcut_unavailable(app),
+        dropped_shortcut: app.state::<AppState>().store.dropped_shortcut(),
     }
 }
 
@@ -122,6 +125,19 @@ pub fn toggle_shortcut(app: &AppHandle) {
         };
         set_pause(app, pause);
     }
+}
+
+/// The chord, written the usual way, if `binding` is a Ctrl+Alt shortcut that
+/// [`normalise_shortcut`] refuses only because it lacks Shift (it would block an AltGr
+/// character). Older versions accepted those, so loading one turns it off with a note.
+pub fn altgr_chord(binding: &str) -> Option<String> {
+    if normalise_shortcut(binding).is_some() {
+        return None;
+    }
+    let with_shift = normalise_shortcut(&format!("Shift+{binding}"))?;
+    with_shift
+        .strip_prefix("Ctrl+Alt+Shift+")
+        .map(|key| format!("Ctrl+Alt+{key}"))
 }
 
 /// An empty binding means off. Require two modifiers with a letter or digit so a shortcut
@@ -285,6 +301,17 @@ mod tests {
             Some("Ctrl+Alt+Shift+Q")
         );
         assert_eq!(normalise_shortcut(" ").as_deref(), Some(""));
+        assert_eq!(altgr_chord("alt + ctrl + q").as_deref(), Some("Ctrl+Alt+Q"));
+        assert_eq!(altgr_chord("Ctrl+Alt+1").as_deref(), Some("Ctrl+Alt+1"));
+        for not_altgr in [
+            "",
+            "Ctrl+Alt+Shift+Q",
+            "Ctrl+Shift+U",
+            "Ctrl+A",
+            "Ctrl+Alt+F4",
+        ] {
+            assert_eq!(altgr_chord(not_altgr), None, "{not_altgr}");
+        }
         for bad in [
             "A",
             "Ctrl+A",

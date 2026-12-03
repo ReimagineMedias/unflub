@@ -55,7 +55,9 @@ export async function onSettingsFileError(cb: (error: string | null) => void): P
 }
 
 export async function pauseControls(): Promise<PauseControls> {
-  return inTauri ? invoke<PauseControls>("pause_controls") : { paused: false, shortcutUnavailable: false };
+  if (inTauri) return invoke<PauseControls>("pause_controls");
+  // Preview: ?shortcut=altgr shows the note about a turned-off Ctrl+Alt shortcut.
+  return { paused: false, shortcutUnavailable: false, droppedShortcut: query().get("shortcut") === "altgr" ? "Ctrl+Alt+Q" : null };
 }
 
 export async function onPauseControls(cb: (controls: PauseControls) => void): Promise<() => void> {
