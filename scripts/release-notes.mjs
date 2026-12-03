@@ -59,6 +59,8 @@ const QUIET = new Set(["refactor", "docs", "ci", "build", "test", "chore", "styl
 const QUIET_SCOPES = new Set(["release", "ci", "build", "deps", "packaging"]);
 // Not part of the app, so left out of the notes it shows. Still listed on GitHub.
 const NOT_IN_APP = new Set(["site"]);
+// Words commit subjects write in lower case ("ui", "british"). Not "windows": it is also a plural.
+const PROPER = { ui: "UI", cli: "CLI", notepad: "Notepad", british: "British", american: "American" };
 const HEADER = /^(\w+)(?:\(([^)]+)\))?(!)?: (.+)$/;
 
 const prev = previousTag();
@@ -91,9 +93,12 @@ for (const entry of log.split("\x1e")) {
   else groups.other.push(line);
 }
 
-/** A commit subject as a sentence for the app: no PR number, first letter upper case. */
+/** A commit subject as a sentence for the app: no PR number, first letter upper case, names capitalised. */
 function appText(text) {
-  const plain = text.replace(/\s*\(#\d+\)$/, "").trim();
+  const plain = text
+    .replace(/\s*\(#\d+\)$/, "")
+    .trim()
+    .replace(/\b[a-z]+\b/g, (word) => PROPER[word] ?? word);
   return plain.charAt(0).toUpperCase() + plain.slice(1);
 }
 
