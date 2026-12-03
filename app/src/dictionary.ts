@@ -9,6 +9,12 @@ export const wordKey = (word: string): string => trimWord(word).toLowerCase().re
 export const hasShortcut = (rules: readonly (readonly [string, string])[], trigger: string): boolean =>
   rules.some(([existing]) => wordKey(existing) === wordKey(trigger));
 
+/** The list with shortcut `index` renamed to `trigger`, or `null` when another shortcut already has
+ * that trigger (keyed like `hasShortcut`, so `can’t` clashes with `can't`). */
+export const renameShortcut = (rules: readonly [string, string][], index: number, trigger: string): [string, string][] | null =>
+  hasShortcut(rules.filter((_, j) => j !== index), trigger) ? null
+    : rules.map((rule, j): [string, string] => (j === index ? [trigger, rule[1]] : rule));
+
 export const isDictionaryToken = (value: unknown): value is string => typeof value === "string"
   && value.length > 0 && Array.from(value).length <= LIMITS.word
   && !/[\p{White_Space}\p{Cc}\p{Cs}]/u.test(value);
