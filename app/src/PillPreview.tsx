@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { previewScript as SCRIPT, t } from "./i18n";
+import { pillLeft } from "./layout";
 import type { PillPosition, PillStyle, UndoMode } from "./types";
 
 interface Segment { text: string; fixed?: boolean; flash?: boolean; underline?: boolean }
@@ -25,6 +26,13 @@ export function PillPreview({ style, position, opacity, durationMs, undoMode }: 
   const [segments, setSegments] = useState<Segment[]>([]);
   const [pill, setPill] = useState({ from: "", to: "", x: 0, y: 0, show: false });
   const box = useRef<HTMLDivElement>(null);
+  const pillBox = useRef<HTMLDivElement>(null);
+  // The pill's width is known only once its words are rendered; keep it inside the box.
+  const [fit, setFit] = useState({ box: Infinity, pill: 0 });
+  useLayoutEffect(() => {
+    const next = { box: box.current?.clientWidth ?? Infinity, pill: pillBox.current?.offsetWidth ?? 0 };
+    setFit((f) => (f.box === next.box && f.pill === next.pill ? f : next));
+  }, [pill]);
   const settings = useRef({ style, durationMs, position });
   settings.current = { style, durationMs, position };
 
@@ -95,7 +103,7 @@ export function PillPreview({ style, position, opacity, durationMs, undoMode }: 
         </span>
       ))}
       <span className="caret" />
-      <div className={`pill${pill.show ? " show" : ""}`} style={{ left: Math.max(8, pill.x), top: pill.y }}>
+      <div ref={pillBox} className={`pill${pill.show ? " show" : ""}`} style={{ left: pillLeft(pill.x, fit.box, fit.pill), top: pill.y }}>
         <s>{pill.from}</s>
         <span>→ {pill.to}</span>
         {undoMode !== "off" && <kbd>{t("pillPreview.undo")}</kbd>}
