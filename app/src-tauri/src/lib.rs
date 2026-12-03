@@ -945,21 +945,84 @@ impl InstallExit for AppHandle {
 }
 
 /// Called by the updater just before it starts the installer and the process ends.
-pub(crate) fn stop_for_install(app: &AppHandle) {
+pub(crate) fn stop_for_install(app: &impl InstallExit) {
     before_install_exit(app);
 }
 
-/// The installer didn't start after [`stop_for_install`] ran: the engine and tray are gone, so
-/// start unflub again rather than leave it running without them.
-pub(crate) fn install_did_not_start(app: &AppHandle) {
-    let stopped = app.try_state::<AppState>().is_some_and(|state| {
-        state
-            .stopped_for_install
-            .swap(false, std::sync::atomic::Ordering::Relaxed)
-    });
-    if stopped {
-        app.request_restart();
+/// What unflub does when the installer didn't start (#231).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AfterFailedInstall {
+    /// Nothing was stopped yet: keep running and show the error now.
+    Stay,
+    /// "Restart now": the engine and tray are gone, so start again and show the error then.
+    Restart,
+    /// "Quit and update": the user asked to quit, so end and show the error at the next start.
+    Exit,
+}
+
+/// The steps after a failed installer launch, so the choice can be tested without an app.
+trait FailedInstall {
+    /// True once if [`stop_for_install`] ran for this attempt.
+    fn take_stopped_for_install(&self) -> bool;
+    /// Keep the error for the next start; this process is ending.
+    fn remember_error(&self, message: &str);
+    fn restart(&self);
+    fn exit(&self);
+}
+
+fn after_failed_install(
+    app: &impl FailedInstall,
+    restart: bool,
+    message: &str,
+) -> AfterFailedInstall {
+    if !app.take_stopped_for_install() {
+        return AfterFailedInstall::Stay;
     }
+    app.remember_error(message);
+    if restart {
+        app.restart();
+        AfterFailedInstall::Restart
+    } else {
+        app.exit();
+        AfterFailedInstall::Exit
+    }
+}
+
+impl FailedInstall for AppHandle {
+    fn take_stopped_for_install(&self) -> bool {
+        self.try_state::<AppState>().is_some_and(|state| {
+            state
+                .stopped_for_install
+                .swap(false, std::sync::atomic::Ordering::Relaxed)
+        })
+    }
+
+    fn remember_error(&self, message: &str) {
+        let version = self.package_info().version.to_string();
+        self.state::<Updates>()
+            .remember_failed_install(&version, message);
+    }
+
+    fn restart(&self) {
+        self.request_restart();
+    }
+
+    fn exit(&self) {
+        self.exit(0);
+    }
+}
+
+/// The installer didn't start. Once [`stop_for_install`] ran, the engine and tray are gone:
+/// start again for "Restart now", end for "Quit and update", and show the error at the next
+/// start either way. Before that, unflub just keeps running.
+pub(crate) fn install_did_not_start(app: &AppHandle, restart: bool, message: &str) {
+    after_failed_install(app, restart, message);
+}
+
+/// True once unflub is quitting, restarting or handing over to the installer.
+fn exiting(app: &AppHandle) -> bool {
+    app.try_state::<AppState>()
+        .is_some_and(|state| state.stopping.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 fn sync_autostart(app: &AppHandle, on: bool) {
@@ -1261,7 +1324,10 @@ fn tray_install(app: &AppHandle, restart: bool) {
             Ok(()) => {}
             Err(e) => {
                 eprintln!("update: {e}");
-                open_settings(&app, Some("about"));
+                // An ending process would lose the window; the next start shows the error.
+                if !exiting(&app) {
+                    open_settings(&app, Some("about"));
+                }
             }
         }
     });
@@ -1479,9 +1545,14 @@ pub fn run() {
                     }
                 });
             }
+            // Just updated, or the installer didn't start last run (#231).
             let updated = matches!(
                 handle.state::<Updates>().status(),
                 UpdateStatus::Updated { .. }
+                    | UpdateStatus::Error {
+                        phase: updates::UpdatePhase::Install,
+                        ..
+                    }
             );
             updates::spawn_background(handle.clone());
             usage::spawn(handle.clone());
@@ -1557,6 +1628,54 @@ mod tests {
         let steps = Steps::default();
         before_install_exit(&steps);
         assert_eq!(*steps.0.borrow(), ["count", "stop engine", "clean up"]);
+    }
+
+    /// #231: a failed installer launch restarts only for "Restart now", ends for "Quit and
+    /// update", keeps the error for the next start in both, and does nothing before the stop.
+    #[test]
+    fn a_failed_install_restarts_only_when_asked_to() {
+        #[derive(Default)]
+        struct Fake {
+            stopped: std::cell::Cell<bool>,
+            steps: std::cell::RefCell<Vec<String>>,
+        }
+        impl FailedInstall for Fake {
+            fn take_stopped_for_install(&self) -> bool {
+                self.stopped.replace(false)
+            }
+            fn remember_error(&self, message: &str) {
+                self.steps.borrow_mut().push(format!("remember {message}"));
+            }
+            fn restart(&self) {
+                self.steps.borrow_mut().push("restart".into());
+            }
+            fn exit(&self) {
+                self.steps.borrow_mut().push("exit".into());
+            }
+        }
+        for (restart, want, last) in [
+            (true, AfterFailedInstall::Restart, "restart"),
+            (false, AfterFailedInstall::Exit, "exit"),
+        ] {
+            let app = Fake::default();
+            app.stopped.set(true);
+            assert_eq!(after_failed_install(&app, restart, "no setup"), want);
+            assert_eq!(*app.steps.borrow(), ["remember no setup", last]);
+            // A second failure in the same run has nothing stopped to recover.
+            assert_eq!(
+                after_failed_install(&app, restart, "again"),
+                AfterFailedInstall::Stay
+            );
+            assert_eq!(app.steps.borrow().len(), 2);
+        }
+        for restart in [true, false] {
+            let app = Fake::default();
+            assert_eq!(
+                after_failed_install(&app, restart, "bad file"),
+                AfterFailedInstall::Stay
+            );
+            assert!(app.steps.borrow().is_empty());
+        }
     }
 
     #[test]

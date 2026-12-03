@@ -135,7 +135,8 @@ Repo is private until v0.1, then flipped public.
   key `76df971d6ca36a1a` (2026-11-17; rotate by adding the new key first). `autoUpdate` downloads + verifies in the background to `%LOCALAPPDATA%\ca.rmgn.unflub\updates`
   (SHA-256 re-checked before install); install only on Restart now or tray Quit. The updater exits with
   `process::exit` after launching the installer, so its `on_before_exit` runs `stop_for_install` (count, stop the
-  engine, `cleanup_before_exit` on the main thread); if the launch then fails, the app restarts. A download kept across a restart
+  engine, `cleanup_before_exit` on the main thread); if the launch then fails, Restart now restarts and Quit and update exits
+  (`after_failed_install`), and the error waits in `update-failed` (local data) for About at the next start. A download kept across a restart
   is dropped unless the cached verified manifest still offers that exact file (`still_offered`). Only `install-source` = installer
   self-updates (`install.rs`); winget, chocolatey, scoop, store show "Update with ..." instead. Release builds only.
 - Privacy/network map is in `docs/architecture.md#network-and-privacy`. Usage stats (`usage.rs`) and crash reports
