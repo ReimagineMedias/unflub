@@ -361,7 +361,11 @@ export default function App() {
     }, () => {
       setTouring(false);
       if (!latest.current?.onboarded) setTourDropped(true);
-    }, tourSaveFailures.current);
+    }, tourSaveFailures.current, () => {
+      const { onboarded: _unsaved, ...rest } = dirty.current;
+      dirty.current = rest;
+      if (latest.current?.onboarded) show({ ...latest.current, onboarded: false });
+    });
     if (!result.saved) tourSaveFailures.current += 1;
     return result;
   };
