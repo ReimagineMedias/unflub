@@ -342,6 +342,38 @@ test("Everywhere on a short phone: the email shows Send and the app tabs stay on
   assert.match(short[1], /\.mail-body[^{]*\{[^}]*padding-top:/, "tighter email body");
 });
 
+test("phone and download layout: Speed cards, Everywhere window, hero notice, check panel, alternatives header", () => {
+  const css = (path) =>
+    pages
+      .get(path)
+      .querySelectorAll("style")
+      .map((s) => s.textContent)
+      .join("\n");
+  const home = css("/");
+  // Stacked Speed cards drop their desktop min-height, so each is its number and label.
+  assert.match(
+    home,
+    /@media \(width<=760px\)\{\.stats[^{]*\{grid-template-columns:1fr\}li[^{]*\{(?=[^}]*min-height:0)[^}]*\}/,
+    "phone Speed cards shrink to their content",
+  );
+  // The Everywhere window takes a share of a phone's height, so heading, card and tabs share one screen.
+  assert.match(
+    home,
+    /@media \(width<=760px\)\{[^@]*\.app[^{]*\.win\{height:clamp\(\d+px,\d+svh,\d+px\)\}/,
+    "phone Everywhere window height follows the screen",
+  );
+  // The Turnstile notice sits one line under the fine print, whatever the copy's gap, and the studio rises to it.
+  assert.match(home, /\.copy[^{]*\{[^}]*--gap:/, "the hero copy names its gap");
+  assert.match(home, /\.copy[^{]*\.hero-notice\{[^}]*margin-top:calc\(2px - var\(--gap\)\)/, "notice pulls up by the gap");
+  assert.match(home, /\.hero[^{]*:has\(\.hero-notice\) \.studio[^{]*\{margin-top:/, "studio rises with the notice");
+  // The check panel is wide enough for the 300px widget and its actions on one line.
+  assert.match(home, /\.human-check\{[^}]*width:min\(360px,100%\)/, "check panel width");
+  // /alternatives: the header shares the article's 720px column, and the table heading is a section heading.
+  const alt = css("/alternatives/");
+  assert.match(alt, /\.top[^{+]*\{width:min\(720px, 100% - 2 \* var\(--gutter\)\)/, "alternatives header column");
+  assert.match(alt, /\.top[^{]*\+\.compare \.section-head\{[^}]*max-width:720px/, "comparison heading column");
+});
+
 test("the Sections menu closes when Tab takes focus out of it", () => {
   // In the header's bundled script (pages carry no inline scripts), not on a blur to nowhere.
   const header = readFileSync(new URL("../src/components/Header.astro", import.meta.url), "utf8");
