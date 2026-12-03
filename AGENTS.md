@@ -19,7 +19,10 @@ Repo is private until v0.1, then flipped public.
   (RMGN paper, quiet ink, System accent) are settings, not replacements. Fonts Manrope + IBM Plex Mono.
 - Pill default: brief underline on the fixed word plus a small capsule (~1 s). Capsule, underline-only and off are all settings.
 - Core engine (`crates/unflub-core`): SymSpell (MIT) frequency lists in `data/`, embedded with `include_str!`. Index build
-  ~100 ms release, ~15 MB heap. Boundary decision p99 ~90 us, hard unknown words ~150 us max. Ranking weights live in
+  ~100 ms release, ~9.5 MB heap (bit-packed delete index). Boundary decision p99 ~65 us hot and ~130 us with cold CPU
+  caches (bench `cold_p99_us`); the installed app's own `decide_us` per fix is p50 0.4-0.6 ms, p99 up to 3.5 ms
+  (docs/performance.md "In everyday use"). A speed-only change to the ranking path must leave the quality `--dump`
+  output byte-identical. Ranking weights live in
   `src/rank.rs` (`TUNING`) and `src/distance.rs`; after changing them run
   `cargo test --release -p unflub-core --test corpus -- --nocapture` (owner corpus 23/25, common typos 108/111 since
   2026-11-25), `cargo run --release -p unflub-core --example bench` and the quality gate
@@ -194,8 +197,8 @@ Repo is private until v0.1, then flipped public.
   the pinned Vercel CLI (Hobby has no Git integration for a private org repo): PR previews with a comment, production
   on main, then an IndexNow ping (`site/scripts/indexnow.mjs`, key file `site/public/<32 hex>.txt`). Headers, CSP,
   trailing slashes and caching live in `site/vercel.json`, which `scripts/serve.mjs` and the tests also read. CI only
-  checks, builds and tests. Performance figures live in `site/src/data/performance.ts`; keep them in step with
-  docs/performance.md. Scripts must stay external files (the CSP has no 'unsafe-inline' for scripts; a test enforces it).
+  checks, builds and tests. Performance figures live in `site/src/data/performance.ts`; they quote the first rows of
+  docs/performance.md "In everyday use" (`site/tests/performance.test.mjs` checks it). Scripts must stay external files (the CSP has no 'unsafe-inline' for scripts; a test enforces it).
 - Site privacy copy (owner, 2026-11-17; stats decision 2026-11-25): "Nothing you type leaves your computer." The
   update check sends only `User-Agent: unflub/{version}` (`app/src-tauri/src/net.rs`); first-of-week/month flags ride
   on the stats report (`X-First`). Usage stats are on by default with no first-run question: the first-run screen says

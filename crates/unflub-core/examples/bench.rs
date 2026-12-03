@@ -20,6 +20,12 @@ tomorrow; until then lets keep the scope small and focus on the issuses people \
 reported. Thanks for the quick turnaround, its definately appreciated!\n";
 
 const KEYS: usize = 100_000;
+/// Word decisions timed after evicting the CPU caches, and after trimming the working set.
+const COLD_WORDS: usize = 400;
+const TRIMMED_WORDS: usize = 60;
+/// Bigger than the last-level cache of the machines we run on (32 MB per core complex on the
+/// development laptop), and small enough for the low-end run's 128 MB commit limit.
+const EVICT_BYTES: usize = 64 << 20;
 
 const USAGE: &str = "usage: bench [--json] [--check <limits.toml>] [--section <name>]
 
@@ -175,10 +181,38 @@ fn main() {
     let hard = stats(hard);
     human.push(line("hard", &hard));
 
-    let peak_rss = peak_rss_bytes();
-    human.push(match peak_rss {
-        Some(b) => format!("peak RSS: {:.1} MB", b as f64 / 1_048_576.0),
-        None => "peak RSS: not available on this OS".into(),
+    // The engine has now typed 100,000 keys and the hard words: this is what a used engine
+    // holds, not just the index (docs/performance.md).
+    let memory = memory();
+    let mb = |b: Option<u64>| match b {
+        Some(b) => format!("{:.1} MB", b as f64 / 1_048_576.0),
+        None => "not available on this OS".into(),
+    };
+    human.push(format!(
+        "peak RSS: {}, private after use: {}",
+        mb(memory.peak_rss),
+        mb(memory.private)
+    ));
+
+    // Real typing is not a hot loop: between words the hook thread sleeps and other programs
+    // take the CPU caches, and when memory runs short Windows trims the working set. Time word
+    // decisions in both states (after the memory readings, so the eviction buffer isn't in them).
+    let cold = stats(paced_boundaries(
+        &mut engine,
+        &ctx,
+        COLD_WORDS,
+        Pause::Evict,
+    ));
+    human.push(line("cold", &cold));
+    let trimmed = trim_supported().then(|| {
+        let trimmed = stats(paced_boundaries(
+            &mut engine,
+            &ctx,
+            TRIMMED_WORDS,
+            Pause::Trim,
+        ));
+        human.push(line("trimmed", &trimmed));
+        trimmed
     });
 
     let metrics: Vec<(&'static str, Option<f64>)> = vec![
@@ -190,8 +224,14 @@ fn main() {
         ("char_p99_us", Some(us(char.p99))),
         ("hard_max2_us", Some(us(hard.max2))),
         ("hard_max_us", Some(us(hard.max))),
+        ("cold_p50_us", Some(us(cold.p50))),
+        ("cold_p99_us", Some(us(cold.p99))),
+        ("cold_max_us", Some(us(cold.max))),
+        ("trimmed_p50_us", trimmed.as_ref().map(|t| us(t.p50))),
+        ("trimmed_max_us", trimmed.as_ref().map(|t| us(t.max))),
         ("heap_bytes", Some(dict.heap_bytes() as f64)),
-        ("peak_rss_bytes", peak_rss.map(|b| b as f64)),
+        ("peak_rss_bytes", memory.peak_rss.map(|b| b as f64)),
+        ("used_private_bytes", memory.private.map(|b| b as f64)),
     ];
 
     let checks = match &limits {
@@ -290,35 +330,123 @@ fn to_json(
     )
 }
 
+/// What happens before each timed word end in [`paced_boundaries`].
+#[derive(Clone, Copy, PartialEq)]
+enum Pause {
+    /// Read a buffer larger than the CPU caches, as other programs do while you pause.
+    Evict,
+    /// Empty the working set, as Windows does to idle processes when memory runs short.
+    Trim,
+}
+
+/// Types the bench text and times `count` word ends, each after a pause of the given kind.
+fn paced_boundaries(
+    engine: &mut Engine,
+    ctx: &Context,
+    count: usize,
+    pause: Pause,
+) -> Vec<Duration> {
+    let evict = (pause == Pause::Evict).then(|| vec![1u8; EVICT_BYTES]);
+    let mut times = Vec::with_capacity(count);
+    engine.on_key(Key::Boundary('\n'), ctx);
+    for c in TEXT.chars().cycle() {
+        if times.len() == count {
+            break;
+        }
+        let key = key_for(c);
+        if matches!(key, Key::Boundary(_)) {
+            match &evict {
+                Some(buf) => {
+                    let sum = buf.iter().step_by(64).fold(0u8, |a, &b| a.wrapping_add(b));
+                    std::hint::black_box(sum);
+                }
+                None => trim_working_set(),
+            }
+            let t = Instant::now();
+            std::hint::black_box(engine.on_key(key, ctx));
+            times.push(t.elapsed());
+            engine.drain_events();
+        } else {
+            engine.on_key(key, ctx);
+        }
+    }
+    times
+}
+
+#[cfg(windows)]
+fn trim_supported() -> bool {
+    true
+}
+
+#[cfg(not(windows))]
+fn trim_supported() -> bool {
+    false
+}
+
+/// Moves every page of this process out of its working set (they stay in memory, on the
+/// standby list), so the next touch of each page is a soft fault.
+#[cfg(windows)]
+fn trim_working_set() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn K32EmptyWorkingSet(process: isize) -> i32;
+    }
+    // SAFETY: the pseudo-handle needs no closing and has the access EmptyWorkingSet needs.
+    unsafe { K32EmptyWorkingSet(GetCurrentProcess()) };
+}
+
+#[cfg(not(windows))]
+fn trim_working_set() {}
+
 #[path = "shared/limits.rs"]
 mod limits;
 
-/// Peak resident set size of this process, where the OS reports it cheaply.
-#[cfg(target_os = "linux")]
-fn peak_rss_bytes() -> Option<u64> {
-    let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    let kb = status
-        .lines()
-        .find_map(|l| l.strip_prefix("VmHWM:"))?
-        .trim()
-        .trim_end_matches("kB")
-        .trim()
-        .parse::<u64>()
-        .ok()?;
-    Some(kb * 1024)
+/// This process's memory, where the OS reports it cheaply.
+struct Memory {
+    /// The most it ever had resident.
+    peak_rss: Option<u64>,
+    /// Memory only this process uses, now: what Task Manager and `perf/idle.ps1` call private
+    /// bytes (commit). Windows only: on Linux, glibc can keep memory freed after the index
+    /// build resident, so anonymous resident memory would measure the allocator as much as the
+    /// engine, and it has never been measured against the limit.
+    private: Option<u64>,
 }
 
-/// Peak working set of this process.
+#[cfg(target_os = "linux")]
+fn memory() -> Memory {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let kb = |field: &str| {
+        status
+            .lines()
+            .find_map(|l| l.strip_prefix(field))?
+            .trim()
+            .trim_end_matches("kB")
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .map(|kb| kb * 1024)
+    };
+    Memory {
+        peak_rss: kb("VmHWM:"),
+        private: None,
+    }
+}
+
 #[cfg(windows)]
-fn peak_rss_bytes() -> Option<u64> {
-    /// PROCESS_MEMORY_COUNTERS: two u32s, then eight SIZE_Ts, the first being the peak.
+fn memory() -> Memory {
+    /// PROCESS_MEMORY_COUNTERS_EX.
     #[repr(C)]
     #[derive(Default)]
     struct ProcessMemoryCounters {
         cb: u32,
         _page_fault_count: u32,
         peak_working_set_size: usize,
-        _rest: [usize; 7],
+        _working_set_size: usize,
+        _quota: [usize; 4],
+        _pagefile_usage: usize,
+        _peak_pagefile_usage: usize,
+        private_usage: usize,
     }
     #[link(name = "kernel32")]
     extern "system" {
@@ -334,14 +462,17 @@ fn peak_rss_bytes() -> Option<u64> {
         ..Default::default()
     };
     // SAFETY: the pseudo-handle needs no closing; `c` is a correctly sized
-    // PROCESS_MEMORY_COUNTERS that lives for the call.
-    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
-    (ok != 0).then_some(c.peak_working_set_size as u64)
+    // PROCESS_MEMORY_COUNTERS_EX that lives for the call.
+    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) } != 0;
+    Memory {
+        peak_rss: ok.then_some(c.peak_working_set_size as u64),
+        private: ok.then_some(c.private_usage as u64),
+    }
 }
 
-/// Peak resident set size of this process (`ru_maxrss`, in bytes on macOS).
+/// Peak resident set size (`ru_maxrss`, in bytes on macOS). Private memory isn't cheap to get.
 #[cfg(target_os = "macos")]
-fn peak_rss_bytes() -> Option<u64> {
+fn memory() -> Memory {
     // struct rusage on 64-bit macOS: two 16-byte timevals, then 14 longs; ru_maxrss is first.
     extern "C" {
         fn getrusage(who: i32, usage: *mut i64) -> i32;
@@ -349,12 +480,18 @@ fn peak_rss_bytes() -> Option<u64> {
     let mut usage = [0i64; 18];
     // SAFETY: RUSAGE_SELF (0) and a buffer the size of struct rusage.
     let ok = unsafe { getrusage(0, usage.as_mut_ptr()) };
-    (ok == 0).then_some(usage[4] as u64)
+    Memory {
+        peak_rss: (ok == 0).then_some(usage[4] as u64),
+        private: None,
+    }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-fn peak_rss_bytes() -> Option<u64> {
-    None
+fn memory() -> Memory {
+    Memory {
+        peak_rss: None,
+        private: None,
+    }
 }
 
 const HARD: &[&str] = &[

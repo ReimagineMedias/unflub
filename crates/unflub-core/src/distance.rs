@@ -77,69 +77,121 @@ fn ins_cost(b: &[u8], j: usize) -> f32 {
 
 /// Weighted unrestricted Damerau–Levenshtein (Lowrance–Wagner). Returns `None` when the cost
 /// exceeds `limit` or either word is longer than [`MAX_LEN`].
+#[cfg(test)]
 pub fn weighted(adj: &Adjacency, typed: &[u8], cand: &[u8], limit: f32) -> Option<f32> {
-    let (n, m) = (typed.len(), cand.len());
-    if n > MAX_LEN || m > MAX_LEN {
-        return None;
-    }
-    // d[(i + 1) * DIM + (j + 1)] is the cost of typed[..i] -> cand[..j]; row/column 0 is the
-    // "minus one" sentinel the transposition rule needs.
-    let mut d = [INF; DIM * DIM];
-    let at = |i: usize, j: usize| (i + 1) * DIM + (j + 1);
-    d[at(0, 0)] = 0.0;
-    for i in 1..=n {
-        d[at(i, 0)] = d[at(i - 1, 0)] + del_cost(adj, typed, i - 1);
-    }
-    for j in 1..=m {
-        d[at(0, j)] = d[at(0, j - 1)] + ins_cost(cand, j - 1);
-    }
-    let mut last_row = [0u8; 128];
-    // Lower bound on any later transposition, which can jump back to an earlier row:
-    // min over rows r < i of (min of row r) + DELETE * (i - 1 - r).
-    let mut prev_row_min = 0.0f32;
-    let mut jump_floor = f32::INFINITY;
-    for i in 1..=n {
-        let a = typed[i - 1];
-        let mut last_col = 0usize;
-        let mut row_min = d[at(i, 0)];
-        for j in 1..=m {
-            let b = cand[j - 1];
-            let k = if b < 128 {
-                last_row[b as usize] as usize
-            } else {
-                0
-            };
-            let l = last_col;
-            let sub = if a == b {
-                last_col = j;
-                0.0
-            } else {
-                let cost = sub_cost(adj, a, b);
-                let first = i == 1 && j == 1 && cost > EDIT_BASE + SUB_NEIGHBOUR;
-                cost + if first { FIRST_LETTER } else { 0.0 }
-            };
-            let mut v = d[at(i - 1, j - 1)] + sub;
-            v = v.min(d[at(i, j - 1)] + ins_cost(cand, j - 1));
-            v = v.min(d[at(i - 1, j)] + del_cost(adj, typed, i - 1));
-            if k > 0 && l > 0 {
-                let between = (i - k - 1) as f32 * (EDIT_BASE + DELETE)
-                    + (j - l - 1) as f32 * (EDIT_BASE + INSERT);
-                v = v.min(d[at(k - 1, l - 1)] + between + EDIT_BASE + TRANSPOSE);
+    Scratch::default().weighted(adj, &DeleteCosts::new(adj, typed), cand, limit)
+}
+
+/// The cost of deleting each character of one typed word: the same for every candidate, so
+/// [`Scratch::weighted`] takes it from the caller instead of working it out per cell.
+pub struct DeleteCosts<'a> {
+    typed: &'a [u8],
+    costs: [f32; MAX_LEN],
+}
+
+impl<'a> DeleteCosts<'a> {
+    /// Words longer than [`MAX_LEN`] get no costs; [`Scratch::weighted`] returns `None` for them.
+    pub fn new(adj: &Adjacency, typed: &'a [u8]) -> Self {
+        let mut costs = [0.0; MAX_LEN];
+        if typed.len() <= MAX_LEN {
+            for (i, c) in costs.iter_mut().enumerate().take(typed.len()) {
+                *c = del_cost(adj, typed, i);
             }
-            d[at(i, j)] = v;
-            row_min = row_min.min(v);
         }
-        jump_floor = (jump_floor + EDIT_BASE + DELETE).min(prev_row_min);
-        if row_min > limit && jump_floor + EDIT_BASE + TRANSPOSE > limit {
+        Self { typed, costs }
+    }
+}
+
+/// The dynamic-programming table, reused between candidates. Every cell a call reads is written
+/// earlier in the same call, so it is never cleared.
+pub struct Scratch {
+    d: Box<[f32; DIM * DIM]>,
+}
+
+impl Default for Scratch {
+    fn default() -> Self {
+        Self {
+            d: Box::new([INF; DIM * DIM]),
+        }
+    }
+}
+
+impl Scratch {
+    /// [`weighted`] for the word `del` was built from.
+    pub fn weighted(
+        &mut self,
+        adj: &Adjacency,
+        del: &DeleteCosts<'_>,
+        cand: &[u8],
+        limit: f32,
+    ) -> Option<f32> {
+        let typed = del.typed;
+        let (n, m) = (typed.len(), cand.len());
+        if n > MAX_LEN || m > MAX_LEN {
             return None;
         }
-        prev_row_min = row_min;
-        if a < 128 {
-            last_row[a as usize] = i as u8;
+        // d[(i + 1) * DIM + (j + 1)] is the cost of typed[..i] -> cand[..j]; row/column 0 is
+        // the "minus one" sentinel of the textbook algorithm, never read here.
+        let d = &mut self.d[..];
+        let at = |i: usize, j: usize| (i + 1) * DIM + (j + 1);
+        let mut ins = [0.0f32; MAX_LEN];
+        d[at(0, 0)] = 0.0;
+        for i in 1..=n {
+            d[at(i, 0)] = d[at(i - 1, 0)] + del.costs[i - 1];
         }
+        for j in 1..=m {
+            ins[j - 1] = ins_cost(cand, j - 1);
+            d[at(0, j)] = d[at(0, j - 1)] + ins[j - 1];
+        }
+        let mut last_row = [0u8; 128];
+        // Lower bound on any later transposition, which can jump back to an earlier row:
+        // min over rows r < i of (min of row r) + DELETE * (i - 1 - r).
+        let mut prev_row_min = 0.0f32;
+        let mut jump_floor = f32::INFINITY;
+        for i in 1..=n {
+            let a = typed[i - 1];
+            let del_a = del.costs[i - 1];
+            let mut last_col = 0usize;
+            let mut row_min = d[at(i, 0)];
+            for j in 1..=m {
+                let b = cand[j - 1];
+                let k = if b < 128 {
+                    last_row[b as usize] as usize
+                } else {
+                    0
+                };
+                let l = last_col;
+                let sub = if a == b {
+                    last_col = j;
+                    0.0
+                } else {
+                    let cost = sub_cost(adj, a, b);
+                    let first = i == 1 && j == 1 && cost > EDIT_BASE + SUB_NEIGHBOUR;
+                    cost + if first { FIRST_LETTER } else { 0.0 }
+                };
+                let mut v = d[at(i - 1, j - 1)] + sub;
+                v = v.min(d[at(i, j - 1)] + ins[j - 1]);
+                v = v.min(d[at(i - 1, j)] + del_a);
+                if k > 0 && l > 0 {
+                    let between = (i - k - 1) as f32 * (EDIT_BASE + DELETE)
+                        + (j - l - 1) as f32 * (EDIT_BASE + INSERT);
+                    v = v.min(d[at(k - 1, l - 1)] + between + EDIT_BASE + TRANSPOSE);
+                }
+                d[at(i, j)] = v;
+                row_min = row_min.min(v);
+            }
+            jump_floor = (jump_floor + EDIT_BASE + DELETE).min(prev_row_min);
+            if row_min > limit && jump_floor + EDIT_BASE + TRANSPOSE > limit {
+                return None;
+            }
+            prev_row_min = row_min;
+            if a < 128 {
+                last_row[a as usize] = i as u8;
+            }
+        }
+        let cost = d[at(n, m)];
+        (cost <= limit).then_some(cost)
     }
-    let cost = d[at(n, m)];
-    (cost <= limit).then_some(cost)
 }
 
 #[cfg(test)]
@@ -170,6 +222,32 @@ mod tests {
     fn cutoff_keeps_transpositions() {
         let adj = Adjacency::default();
         assert!(weighted(&adj, b"hte", b"the", EDIT_BASE + TRANSPOSE).is_some());
+    }
+
+    #[test]
+    fn a_reused_table_gives_the_same_costs() {
+        // Long then short then long again: no cell of an earlier word may leak into a later one.
+        let adj = Adjacency::default();
+        let words: [&[u8]; 6] = [
+            b"inconsistantly",
+            b"inconsistently",
+            b"teh",
+            b"the",
+            b"definately",
+            b"definitely",
+        ];
+        let mut scratch = Scratch::default();
+        for typed in words {
+            let del = DeleteCosts::new(&adj, typed);
+            for cand in words {
+                let fresh = Scratch::default().weighted(&adj, &del, cand, 10.0);
+                assert_eq!(scratch.weighted(&adj, &del, cand, 10.0), fresh);
+                assert_eq!(
+                    scratch.weighted(&adj, &del, cand, 1.0),
+                    Scratch::default().weighted(&adj, &del, cand, 1.0)
+                );
+            }
+        }
     }
 
     #[test]

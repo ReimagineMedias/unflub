@@ -9,7 +9,10 @@ measured next to it.
 
 **The engine** (`crates/unflub-core/examples/bench.rs`, every OS). It builds the dictionary
 index, then feeds the engine 100,000 keys of realistic typing with typos, then the hardest
-unknown words we know of.
+unknown words we know of. Then it types the text again the way people do, with a pause before
+each word ends: first with the CPU caches emptied before every word end (another program ran
+while you paused), then, on Windows, with the working set trimmed (what Windows does to idle
+processes when memory runs short).
 
 | Metric | What it means |
 |---|---|
@@ -17,8 +20,11 @@ unknown words we know of.
 | `boundary_p50_us`, `boundary_p99_us`, `boundary_max2_us` | Time to decide about a word when you type a space or punctuation. This runs inside the keyboard hook, which has 1 ms per key. The gate uses the second-slowest sample, so one preempted sample on a shared runner can't fail it; `boundary_max_us` is still reported. |
 | `char_p99_us` | Time to handle a letter key. |
 | `hard_max2_us` | The second-slowest decision on the hardest words: long, unknown, many near misses (`hard_max_us` is reported, not gated). |
+| `cold_p50_us`, `cold_p99_us`, `cold_max_us` | Time to decide about a word with the dictionary no longer in the CPU caches: the bench reads a 64 MB buffer before each of 400 word ends. Most words are known and take a few µs; p99 is a typo. Only `cold_p99_us` is gated, and only in `[core]`: under the low-end cap a sample can land in one of its pauses. |
+| `trimmed_p50_us`, `trimmed_max_us` | Time to decide about a word right after the process's working set was emptied (60 word ends, Windows only), so every page the decision touches is a soft page fault. Reported, not gated: page-fault cost varies a lot between machines and VMs. |
 | `heap_bytes` | Memory the dictionary index holds. |
 | `peak_rss_bytes` | The most memory the bench process ever had resident (where the OS reports it). |
+| `used_private_bytes` | Memory only the bench process holds once the engine has typed all of the above: a used engine, not just its index. Private bytes, what Task Manager and `idle.ps1` report. Windows only: on Linux, glibc can keep memory freed after the index build resident, so the figure would measure the allocator as much as the engine. |
 
 **Autocorrect quality** (`crates/unflub-core/examples/quality.rs`, every OS). Not speed but
 how often the engine is wrong: about 100,000 words of clean text (*Pride and Prejudice*, the
@@ -89,12 +95,16 @@ several runs each, while someone was typing (each key went through the dry-run h
 | Metric | This machine | Low-end sim | Limit (normal / low-end) |
 |---|---:|---:|---:|
 | Index build (`startup_ms`) | 93–139 ms | 99–183 ms | 600 / 2,000 ms |
-| Word decision p99 | 87–90 µs | 88–101 µs | 1,000 µs |
+| Word decision p99 (2026-11-26) | 64–79 µs (was 98–122) | 74 µs | 1,000 µs |
 | Word decision max | 0.2–1.0 ms | up to 113 ms (see below) | 10 ms / none |
-| Hardest word max | 0.15–0.45 ms | 0.2–0.25 ms | 2 ms |
+| Hardest word, second-slowest (2026-11-26) | 125–236 µs (was 154–258) | 304 µs | 10 ms / none |
+| Word decision after a pause, p99 (`cold_p99_us`, 2026-11-26) | 115–136 µs (was 229–287) | 122 µs | 1,000 µs / none |
+| Word decision after a pause, max (2026-11-26) | 127–192 µs (was 301–388) | 1.1 ms (cap pause) | none |
+| Word decision after a working-set trim, max (2026-11-26) | 353–485 µs (was 461–582) | 406 µs | none |
 | Letter key p99 | 0.1 µs | 0.1 µs | 20 µs |
-| Index memory | 14.9 MB | 14.9 MB | 24 MB |
-| Bench peak resident | 44 MB | 44 MB (34 MB committed) | 80 MB |
+| Index memory (2026-11-26) | 9.5 MB (was 15.0) | 9.5 MB | 12 MB |
+| Bench peak resident (2026-11-26) | 38 MB (was 44) | 38 MB | 80 MB |
+| Used engine, private (`used_private_bytes`, 2026-11-26) | 10.3–11.0 MB (was 15.8–15.9) | 10.3 MB | 16 MB |
 | Idle (`unflub-cli`): ready | 0.2–1.0 s | 0.2–1.4 s | 3 / 10 s |
 | Idle (`unflub-cli`): private memory | 18.8 MB | 18.9 MB | 40 MB |
 | Idle (`unflub-cli`): working set | 38–40 MB | 38–40 MB | 64 MB |
@@ -148,6 +158,49 @@ started while loading DLLs, which retire when idle. Ours are the main thread, `u
 (COM, UI Automation, the spell checker). The pill adds `unflub-overlay` and `unflub-caret` when it is
 on.
 
+## In everyday use
+
+The idle check above measures an engine that has never been used: it has drawn no pill, asked
+UI Automation nothing and spell-checked no word, so the Windows components behind those are not
+loaded yet. A copy in daily use holds about twice as much.
+
+| What | Engine | App | Both |
+|---|---:|---:|---:|
+| Installed 0.1.0 after 47 h of daily use, sampled every 15 s for 5 min (2026-11-26) | 35.7–35.8 MB | 9.3 MB | 45.0–45.1 MB |
+| Installed 0.1.0 after 3 days, sampled for 28 min ([#140](https://github.com/ReimagineMedias/unflub/issues/140), 2026-11-25) | 43.5 MB | 6.3 MB | 49.8 MB |
+| Fresh pair under `idle.ps1` (never used) | 19.5–19.8 MB | 4.3–4.4 MB | 23.8–24.0 MB |
+
+Private memory, flat over each sampling window. Of the engine's share, the core engine in use
+(dictionary index, buffers, allocator) was the bench's `used_private_bytes` above, about 16 MB
+for 0.1.0. Packing the dictionary index (2026-11-26) cut it to about 10.5 MB: the delete index
+stores each word id in 17 bits and each bucket start in 21 instead of 32, and the word lookup
+table is 40 to 80 % full instead of 20 to 40 %. A copy in daily use should hold about 5 MB less
+than the rows above; the site keeps the measured 0.1.0 figure until a release with this is
+measured.
+The rest is Windows components loaded on first use: the spell checker, UI Automation, and
+Direct2D and DirectWrite for the pill (a process that only draws the pill holds 10 to 12 MB, #140).
+The site quotes the everyday figure.
+
+Deciding about a word in everyday use takes longer than the hot-loop bench too. The app records
+how long the engine took on each fix it made (`usage.json`, `decide_us`):
+
+| What | p50 | p90 | p99 | max |
+|---|---:|---:|---:|---:|
+| Installed 0.1.0, 235 fixes (2026-11-26) | 579 µs | 888 µs | 3.5 ms | 4.3 ms |
+| Installed 0.1.0, 166 fixes ([#89](https://github.com/ReimagineMedias/unflub/issues/89), 2026-11-25) | 423 µs | 645 µs | 929 µs | 1.0 ms |
+| Bench, word after a pause, before / after the ranking changes (2026-11-26) | 3.9 / 4.6 µs | | 242 / 127 µs | 331 / 158 µs |
+
+A fix is always a typo, the slowest kind of word. On top of the engine's own work, it includes
+the Windows spell checker's verdict (`is_correct`: p50 15 µs, p99 40 to 48 µs, rare spikes past
+1 ms, #89), the dictionary no longer being in the CPU caches, and a CPU that is still at idle clocks
+when the key arrives. The bench's cold figures are the engine's share, which the ranking changes
+of 2026-11-26 halved: bigrams are stored per previous word instead of in one sorted list searched
+for every candidate, a candidate's length, frequency and text position share one cache line and
+are all read before ranking starts, and the edit-distance table is reused instead of cleared for
+each of the hundreds of candidates. Outcomes did not change: the quality gate's lists of false
+fixes and typo results are identical before and after. The site quotes the field p50 of 0.1.0,
+rounded up, until a release with these changes has field numbers.
+
 ## Running it yourself
 
 Build from PowerShell (in Git Bash, `/usr/bin/link` hides the MSVC linker):
@@ -184,12 +237,16 @@ switch a check off.
 
 ## Not measured yet
 
+- A used pair under a gate: `idle.ps1` measures a fresh engine. Gating the everyday figure needs
+  the engine to draw a pill and query UI Automation once before sampling, without a live hook.
+
 - The pill in the CLI: its idle check runs with `--pill off`. The pair runs with the default
   pill, whose overlay thread waits idle; Direct2D is loaded only briefly after each fix.
 - The pair under the low-end Job Object: `lowend.ps1` still measures `unflub-cli`.
 - Linux and macOS idle footprint: there is no adapter for them yet. The engine bench runs there.
-- Per-key latency inside the real hook under load: the bench times the engine alone. `unflub-cli`
-  prints the hook's own latency histogram when you stop it.
+- The shipping decision path under a gate: the bench times the engine alone, without the
+  Windows spell checker or the hook. The field figures above come from the app's own timings;
+  `unflub-cli` prints the hook's latency histogram when you stop it.
 
 
 The daily usage report's `perf.idle_private_mb` is the lowest private memory sample for the

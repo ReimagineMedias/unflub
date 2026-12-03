@@ -245,7 +245,7 @@ whole frame 60 s to arrive, including its length prefix and body.
 
 - **Pause ends the engine process**; resume starts a new one (~0.3 s, mostly the dictionary
   index, which an in-process resume rebuilt too). Unhooking inside a live engine would keep
-  ~20 MB and a process that could still see keys. While paused nothing holds a hook or a typed
+  ~36 MB and a process that could still see keys. While paused nothing holds a hook or a typed
   character. Pause or Quit also cancels a pending handshake or initial configuration write.
 - The tray can pause autocorrect for 15 minutes, one hour or until unflub restarts. These
   pauses do not change the saved Autocorrect switch. Turn autocorrect on in the tray or in
@@ -344,7 +344,7 @@ count as known words and are never corrected, even in modes where the OS checker
 ## Processes and threads
 
 - **Engine** (`unflub-engine.exe`: hook, engine, pill): runs while autocorrect is on. The
-  bundled dictionary index alone takes about 15 MB. Idle numbers are in
+  bundled dictionary index alone takes about 10 MB. Idle and everyday numbers are in
   [performance.md](performance.md).
 - **Pill**: drawn natively in a click-through, no-activate window on the engine's
   `unflub-overlay` thread, shown briefly after a fix. No web view.
