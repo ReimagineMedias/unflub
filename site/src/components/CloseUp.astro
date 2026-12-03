@@ -98,11 +98,13 @@ const postChars = [...post].map((c, k) => ({ c, s: 76 + k * 0.9 }));
     font-size: 0.2em;
   }
 
-  /* Phones: the fixed word ends the first line at the screen's edge, so it comes forward from its right edge and
-     its capsule hangs from that edge too, instead of spilling off the screen. */
+  /* Phones: the fixed word sits near the screen's right edge, so it comes forward from its left edge (growing from
+     the right edge would cover "late,") and less far, to stay on screen. Its capsule hangs from the word's right
+     edge, instead of spilling off the screen. */
   @media (max-width: 760px) {
     .word {
-      transform-origin: 100% 70%;
+      --zoom: 1.6;
+      transform-origin: 0 70%;
     }
 
     .cap {
@@ -267,7 +269,7 @@ const postChars = [...post].map((c, k) => ({ c, s: 76 + k * 0.9 }));
     }
     35%,
     70% {
-      transform: translateY(0.5em) scale(1.8);
+      transform: translateY(0.5em) scale(var(--zoom, 1.8));
     }
     100% {
       transform: none;
