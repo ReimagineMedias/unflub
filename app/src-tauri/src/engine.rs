@@ -225,6 +225,7 @@ mod host {
     use std::thread::JoinHandle;
     use std::time::{Duration, Instant};
 
+    use unflub_engine::clock::Awake;
     use unflub_engine::job::KillOnClose;
     use unflub_engine::pipe::{Cancellation, Listener, Pipe};
     use unflub_engine::protocol::{FromEngine, ToEngine};
@@ -417,7 +418,8 @@ mod host {
         /// Ends the engine if this process dies first.
         _job: Option<KillOnClose>,
         generation: u64,
-        started: Instant,
+        /// Awake time, so a sleep during the start isn't a failed start (#228).
+        started: Awake,
         reader: Option<JoinHandle<()>>,
         /// It reported `Ready`.
         ready: bool,
@@ -460,12 +462,15 @@ mod host {
                     .as_ref()
                     .filter(|r| !r.ready)
                     .map(|r| r.started + READY_TIMEOUT);
+                // The channel waits on `Instant`: wake when the awake-time deadline is due.
+                let ready_at =
+                    ready_by.map(|t| Instant::now() + t.saturating_duration_since(Awake::now()));
                 let ping_at = self
                     .running
                     .as_ref()
                     .filter(|r| r.ready)
                     .map(|r| r.heartbeat.next);
-                let wake = super::next_wake(super::next_wake(self.next_start, ready_by), ping_at);
+                let wake = super::next_wake(super::next_wake(self.next_start, ready_at), ping_at);
                 let cmd = match wake {
                     Some(at) => {
                         match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
@@ -474,7 +479,7 @@ mod host {
                                 if self.next_start.is_some_and(|t| t <= Instant::now()) {
                                     self.next_start = None;
                                 }
-                                if ready_by.is_some_and(|t| t <= Instant::now()) {
+                                if ready_by.is_some_and(|t| t <= Awake::now()) {
                                     diagnostics::record(Event::ReadyTimedOut);
                                     self.failed_start();
                                 }
@@ -714,7 +719,7 @@ mod host {
                 pipe,
                 _job: job,
                 generation,
-                started: Instant::now(),
+                started: Awake::now(),
                 reader: Some(reader),
                 ready: false,
                 heartbeat: Heartbeat::new(Instant::now()),
@@ -863,7 +868,7 @@ mod host {
         control: &dyn Fn(Control),
     ) {
         loop {
-            let body = match session::read_frame(pipe, unflub_engine::protocol::FRAME_READ_TIMEOUT)
+            let body = match session::wait_frame(pipe, unflub_engine::protocol::FRAME_READ_TIMEOUT)
             {
                 Ok(Some(body)) => body,
                 Ok(None) => return,

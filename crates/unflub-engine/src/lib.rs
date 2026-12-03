@@ -23,6 +23,8 @@ pub mod pill;
 pub mod protocol;
 
 #[cfg(windows)]
+pub mod clock;
+#[cfg(windows)]
 pub mod job;
 #[cfg(windows)]
 pub mod pipe;

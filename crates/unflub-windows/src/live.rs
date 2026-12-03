@@ -14,7 +14,9 @@
 //!
 //! The engine also reports words the user taught it by undoing a fix ([`Event::Learned`]).
 //! `LiveEngine` hands each one to a callback right away. The callback runs on the hook thread,
-//! so it must not block: send the word to a channel and do the work elsewhere.
+//! so it must not block: send the word to a channel and do the work elsewhere. Words undone
+//! where unflub keeps no words ([`crate::policy::keep_words`]: terminals, unknown apps) are
+//! never handed over, so they never reach the saved settings (#226).
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -30,6 +32,8 @@ pub struct LiveEngine {
     /// Replaced configs, freed by [`LiveConfig`] off the hook thread.
     trash: Sender<PreparedConfig>,
     on_learned: Box<dyn FnMut(String) + Send>,
+    /// The app of the last undo may keep its words ([`crate::policy::keep_words`]).
+    undo_keeps_word: bool,
 }
 
 /// Queues configs for a [`LiveEngine`]. Cheap to clone; `set` never waits for the hook.
@@ -69,6 +73,7 @@ impl LiveEngine {
                 configs: rx,
                 trash: trash_tx,
                 on_learned: Box::new(on_learned),
+                undo_keeps_word: false,
             },
             LiveConfig {
                 configs: tx,
@@ -111,7 +116,12 @@ impl Corrector for LiveEngine {
 
     fn undo_landed(&mut self, undo: &Replacement) {
         self.engine.undo_landed(undo);
-        self.report_learned();
+        if self.undo_keeps_word {
+            self.report_learned();
+        } else {
+            // The engine still stops fixing the word until it restarts; nothing is saved.
+            self.engine.drain_events();
+        }
     }
 
     fn undo_window(&self) -> Option<std::time::Duration> {
@@ -129,6 +139,9 @@ impl Corrector for LiveEngine {
     fn on_key(&mut self, key: Key, ctx: &Context<'_>) -> Action {
         self.take_config();
         let action = self.engine.on_key(key, ctx);
+        if matches!(action, Action::Undo(_)) {
+            self.undo_keeps_word = crate::policy::keep_words(ctx.app);
+        }
         // The engine only queues events when it acts, so draining here keeps its buffer empty.
         if action != Action::Pass {
             self.report_learned();
@@ -162,6 +175,10 @@ mod tests {
     }
 
     fn type_text(c: &mut impl Corrector, text: &str) -> Vec<Action> {
+        type_in(c, &ctx(), text)
+    }
+
+    fn type_in(c: &mut impl Corrector, ctx: &Context<'_>, text: &str) -> Vec<Action> {
         text.chars()
             .map(|ch| {
                 let key = if ch.is_alphanumeric() {
@@ -169,7 +186,7 @@ mod tests {
                 } else {
                     Key::Boundary(ch)
                 };
-                c.on_key(key, &ctx())
+                c.on_key(key, ctx)
             })
             .collect()
     }
@@ -257,6 +274,31 @@ mod tests {
         live.undo_landed(&undo);
         assert_eq!(rx.try_recv().as_deref(), Ok("teh"));
         assert!(rx.try_recv().is_err());
+    }
+
+    /// #226: where unflub keeps no words (a terminal taken off the exclude list, an unknown
+    /// app), undoing a fix never saves the typed word to the personal dictionary.
+    #[test]
+    fn undo_learns_no_word_where_words_are_not_kept() {
+        for app in [Some("windowsterminal.exe"), Some("pwsh.exe"), None] {
+            let (tx, rx) = mpsc::channel();
+            let config = Config {
+                learn_after_undos: 1,
+                ..bundled()
+            };
+            let (mut live, _config) = LiveEngine::new(Engine::new(config, None), move |w| {
+                let _ = tx.send(w);
+            });
+            let ctx = Context { app, secure: false };
+            let actions = type_in(&mut live, &ctx, " teh ");
+            assert!(replaced(&actions), "{app:?}: {actions:?}");
+            live.on_key(Key::Backspace, &ctx);
+            let Action::Undo(undo) = live.on_key(Key::Backspace, &ctx) else {
+                panic!("{app:?}: the second Backspace undoes");
+            };
+            live.undo_landed(&undo);
+            assert!(rx.try_recv().is_err(), "{app:?}: nothing learned");
+        }
     }
 
     /// Review nit 8: the hook thread neither builds nor frees a config's lookups.

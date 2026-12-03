@@ -28,7 +28,9 @@
 use std::ffi::c_void;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::clock::Awake;
 
 use windows::core::{HSTRING, PWSTR};
 use windows::Win32::Foundation::{
@@ -222,11 +224,11 @@ impl Pipe {
     /// Connect to the app's pipe, waiting up to `timeout` while another client holds its one
     /// instance: the app drops a client that isn't the engine it spawned and listens again.
     pub fn connect_within(name: &str, timeout: Duration) -> io::Result<Self> {
-        let deadline = Instant::now() + timeout;
+        let deadline = Awake::now() + timeout;
         loop {
             match Self::connect(name) {
                 Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY.0 as i32) => {
-                    let left = deadline.saturating_duration_since(Instant::now());
+                    let left = deadline.saturating_duration_since(Awake::now());
                     if left.is_zero() {
                         return Err(e);
                     }
@@ -396,7 +398,8 @@ impl Pipe {
                 }
             }
             if timeout.is_some() || cancellation.is_some() {
-                let started = Instant::now();
+                // Awake time, like the wait's own timeout: sleep doesn't count (#228).
+                let started = Awake::now();
                 let failure = loop {
                     if cancellation.is_some_and(Cancellation::is_cancelled) {
                         break Some(io::ErrorKind::ConnectionAborted.into());

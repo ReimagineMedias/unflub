@@ -2,8 +2,9 @@
 //! calls [`join`] with the pid of the app that spawned it.
 
 use std::io::{self, Read};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use crate::clock::Awake;
 use crate::frame;
 use crate::pipe::{Cancellation, Listener, Pipe};
 use crate::protocol::{FromEngine, ToEngine, PROTOCOL};
@@ -57,7 +58,7 @@ fn serve_inner(
     timeout: Duration,
     cancellation: Option<Cancellation<'_>>,
 ) -> io::Result<Served> {
-    let deadline = Instant::now() + timeout;
+    let deadline = Awake::now() + timeout;
     let mut listener = listener;
     let mut impostors = 0;
     // Once a client was dropped, every failure says how many (`impostors_in`), so the app can
@@ -67,7 +68,7 @@ fn serve_inner(
         count => Impostors::wrap(e, count, engine_pid),
     };
     let pipe = loop {
-        let left = deadline.saturating_duration_since(Instant::now());
+        let left = deadline.saturating_duration_since(Awake::now());
         let pipe =
             match listener.accept_with_cancel(left.max(Duration::from_millis(1)), cancellation) {
                 Ok(pipe) => pipe,
@@ -98,7 +99,7 @@ fn serve_inner(
 fn welcome(
     pipe: Pipe,
     app_exe: &str,
-    deadline: Instant,
+    deadline: Awake,
     cancellation: Option<Cancellation<'_>>,
 ) -> io::Result<(Pipe, String)> {
     let version = match read_until(&pipe, deadline, cancellation)? {
@@ -187,7 +188,7 @@ pub fn impostors_in(error: &io::Error) -> Option<u32> {
 /// The engine's side: connect, check the server is the app (`app_pid`), say hello and wait
 /// for the welcome. Returns the pipe and the app's executable name.
 pub fn join(name: &str, app_pid: u32, timeout: Duration) -> io::Result<(Pipe, String)> {
-    let deadline = Instant::now() + timeout;
+    let deadline = Awake::now() + timeout;
     let pipe = Pipe::connect_within(name, timeout)?;
     let server = pipe.server_pid()?;
     if server != app_pid {
@@ -223,7 +224,7 @@ fn unexpected() -> io::Error {
 /// One message, read before `deadline`.
 fn read_until<T: serde::de::DeserializeOwned>(
     pipe: &Pipe,
-    deadline: Instant,
+    deadline: Awake,
     cancellation: Option<Cancellation<'_>>,
 ) -> io::Result<T> {
     let body =
@@ -234,30 +235,68 @@ fn read_until<T: serde::de::DeserializeOwned>(
 
 /// Read one whole frame within the time limit, including the length prefix.
 pub fn read_frame(pipe: &Pipe, timeout: Duration) -> io::Result<Option<Vec<u8>>> {
-    read_frame_until(pipe, Instant::now() + timeout, None)
+    read_frame_until(pipe, Awake::now() + timeout, None)
+}
+
+/// Wait as long as it takes for the next frame to start, then read the rest of it within
+/// `timeout`. `Ok(None)` at end of stream. For a session after the handshake: a quiet pipe is
+/// never an error there (the app's heartbeat finds an engine that stopped answering, and an
+/// app that ends closes the pipe), so no deadline runs while both sides wait, sleep included.
+/// Modern Standby may not pause awake time (#228).
+pub fn wait_frame(pipe: &Pipe, timeout: Duration) -> io::Result<Option<Vec<u8>>> {
+    wait_frame_with(pipe, timeout, Awake::now)
+}
+
+fn wait_frame_with<C: Fn() -> Awake>(
+    pipe: &Pipe,
+    timeout: Duration,
+    now: C,
+) -> io::Result<Option<Vec<u8>>> {
+    let mut first = [0u8; 1];
+    let mut waiting = pipe;
+    let got = loop {
+        match waiting.read(&mut first) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            other => break other?,
+        }
+    };
+    if got == 0 {
+        return Ok(None);
+    }
+    let rest = Deadline {
+        pipe,
+        deadline: now() + timeout,
+        cancellation: None,
+        now,
+    };
+    frame::read(&mut (&first[..]).chain(rest))
 }
 
 fn read_frame_until(
     pipe: &Pipe,
-    deadline: Instant,
+    deadline: Awake,
     cancellation: Option<Cancellation<'_>>,
 ) -> io::Result<Option<Vec<u8>>> {
     frame::read(&mut Deadline {
         pipe,
         deadline,
         cancellation,
+        now: Awake::now,
     })
 }
 
-struct Deadline<'a> {
+/// Reads from `pipe` until `deadline`, in awake time ([`Awake`]): a frame that starts before
+/// the computer sleeps still has the rest of its time when it wakes (#228).
+struct Deadline<'a, C = fn() -> Awake> {
     pipe: &'a Pipe,
-    deadline: Instant,
+    deadline: Awake,
     cancellation: Option<Cancellation<'a>>,
+    now: C,
 }
 
-impl Read for Deadline<'_> {
+impl<C: Fn() -> Awake> Read for Deadline<'_, C> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let left = self.deadline.saturating_duration_since(Instant::now());
+        let left = self.deadline.saturating_duration_since((self.now)());
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
@@ -271,6 +310,7 @@ mod tests {
     use crate::pipe::unique_name;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::thread;
+    use std::time::Instant;
 
     const T: Duration = Duration::from_secs(5);
 
@@ -462,5 +502,111 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::TimedOut);
         assert!(started.elapsed() < Duration::from_secs(3));
         drop(silent.join());
+    }
+
+    /// #228: a frame's deadline is measured on the reader's clock, which in the app and the
+    /// engine is awake time. Time slept between the length and the body isn't counted, while
+    /// a peer that stays silent for the whole deadline while awake still times out.
+    #[test]
+    fn frame_deadlines_follow_the_injected_clock() {
+        let name = unique_name();
+        let listener = Listener::create(&name).unwrap();
+        let client = thread::spawn(move || Pipe::connect(&name).unwrap());
+        let server = listener.accept(T).unwrap();
+        let client = client.join().unwrap();
+        let start = Awake::after_boot(Duration::from_secs(1000));
+        let deadline = start + crate::protocol::FRAME_READ_TIMEOUT;
+        // The clock at the length read, then at the body read.
+        let read = |body_at: Duration| {
+            frame::write(&mut &client, &FromEngine::WordsChecked { count: 1 }).unwrap();
+            let reads = std::cell::Cell::new(0);
+            let mut reader = Deadline {
+                pipe: &server,
+                deadline,
+                cancellation: None,
+                now: || {
+                    reads.set(reads.get() + 1);
+                    if reads.get() == 1 {
+                        start
+                    } else {
+                        start + body_at
+                    }
+                },
+            };
+            let result = frame::read(&mut reader);
+            assert_eq!(reads.get(), 2, "one read for the length, one for the body");
+            result
+        };
+        // 59 s of awake time, however long the computer slept: the body is in time.
+        let body = read(Duration::from_secs(59)).unwrap().unwrap();
+        assert_eq!(
+            frame::decode::<FromEngine>(&body).unwrap(),
+            FromEngine::WordsChecked { count: 1 }
+        );
+        let err = read(crate::protocol::FRAME_READ_TIMEOUT).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+    }
+
+    /// Both ends of a fresh pipe, the client first.
+    fn pair() -> (Pipe, Pipe) {
+        let name = unique_name();
+        let listener = Listener::create(&name).unwrap();
+        let client = thread::spawn(move || Pipe::connect(&name).unwrap());
+        let server = listener.accept(T).unwrap();
+        (client.join().unwrap(), server)
+    }
+
+    /// #228: waiting for a frame to start has no deadline (Modern Standby may not pause awake
+    /// time); the deadline starts with the frame's first byte.
+    #[test]
+    fn waiting_for_a_frame_has_no_deadline() {
+        use std::io::Write;
+
+        let (client, server) = pair();
+        let writer = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            frame::write(&mut &client, &FromEngine::WordsChecked { count: 1 }).unwrap();
+            // Only a length, then silence with the pipe open: the rest times out.
+            (&client).write_all(&[10, 0]).unwrap();
+            thread::sleep(Duration::from_millis(500));
+            client
+        });
+        let body = wait_frame(&server, Duration::from_millis(50))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            frame::decode::<FromEngine>(&body).unwrap(),
+            FromEngine::WordsChecked { count: 1 }
+        );
+        let err = wait_frame(&server, Duration::from_millis(50)).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        drop(writer.join().unwrap());
+        assert!(wait_frame(&server, T).unwrap().is_none(), "end of stream");
+    }
+
+    /// #228: once a frame started, the rest has `timeout` on the injected clock, armed at the
+    /// first byte.
+    #[test]
+    fn the_rest_of_a_frame_has_a_deadline_from_its_first_byte() {
+        let (client, server) = pair();
+        let start = Awake::after_boot(Duration::from_secs(1000));
+        let timeout = crate::protocol::FRAME_READ_TIMEOUT;
+        let read = |rest_at: Duration| {
+            frame::write(&mut &client, &FromEngine::WordsChecked { count: 1 }).unwrap();
+            let calls = std::cell::Cell::new(0);
+            let result = wait_frame_with(&server, timeout, || {
+                calls.set(calls.get() + 1);
+                if calls.get() == 1 {
+                    start
+                } else {
+                    start + rest_at
+                }
+            });
+            assert!(calls.get() >= 2, "armed at the first byte, checked after");
+            result
+        };
+        assert!(read(timeout - Duration::from_secs(1)).unwrap().is_some());
+        let err = read(timeout).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
     }
 }

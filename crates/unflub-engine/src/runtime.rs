@@ -124,7 +124,7 @@ pub fn run(args: &Args) -> i32 {
 /// Forward the app's messages until it says shutdown or the pipe closes.
 fn read_pipe(pipe: &Pipe, tx: &Sender<Msg>) {
     loop {
-        let body = match session::read_frame(pipe, unflub_engine::protocol::FRAME_READ_TIMEOUT) {
+        let body = match session::wait_frame(pipe, unflub_engine::protocol::FRAME_READ_TIMEOUT) {
             Ok(Some(body)) => body,
             Ok(None) => return,
             Err(e) => {

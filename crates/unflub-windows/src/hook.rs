@@ -1298,14 +1298,7 @@ fn keyboard_adjacency(layout: HKL) -> Adjacency {
                 return None; // Unmapped or requires a modifier other than Shift.
             }
             let scan = unsafe { MapVirtualKeyExW(u32::from(key as u8), MAPVK_VK_TO_VSC, layout) };
-            let (row, col) = match scan {
-                0x02..=0x0d => (0, scan as i8 - 0x02),
-                0x10..=0x1b => (1, scan as i8 - 0x10),
-                0x1e..=0x29 => (2, scan as i8 - 0x1e),
-                0x2c..=0x35 => (3, scan as i8 - 0x2c),
-                0x56 => (3, -1), // ISO key between left Shift and the first letter.
-                _ => return None,
-            };
+            let (row, col) = key_position(scan)?;
             Some((ch, row, col))
         })
         .collect::<Vec<_>>();
@@ -1319,6 +1312,20 @@ fn keyboard_adjacency(layout: HKL) -> Adjacency {
     } else {
         Adjacency::default()
     }
+}
+
+/// Row and column of a set-1 scan code in the main typing area, as
+/// [`Adjacency::from_key_positions`] takes them. `None` outside it.
+fn key_position(scan: u32) -> Option<(usize, i8)> {
+    Some(match scan {
+        0x29 => (0, -1), // The key left of 1.
+        0x02..=0x0d => (0, scan as i8 - 0x02),
+        0x10..=0x1b => (1, scan as i8 - 0x10),
+        0x1e..=0x28 => (2, scan as i8 - 0x1e),
+        0x2c..=0x35 => (3, scan as i8 - 0x2c),
+        0x56 => (3, -1), // ISO key between left Shift and the first letter.
+        _ => return None,
+    })
 }
 
 /// Ctrl, Alt, Shift or Win held: a Backspace with one of these isn't a plain second Backspace.
@@ -2127,6 +2134,25 @@ impl State {
             "UI Automation worker stopped; every field except classic edits now counts as secure"
                 .into(),
         ));
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    /// #232: the key left of 1 sits on the number row, not after the apostrophe.
+    #[test]
+    fn scan_codes_map_to_their_keyboard_rows() {
+        assert_eq!(key_position(0x02), Some((0, 0)), "1");
+        assert_eq!(key_position(0x29), Some((0, -1)), "left of 1");
+        assert_eq!(key_position(0x10), Some((1, 0)), "Q");
+        assert_eq!(key_position(0x1e), Some((2, 0)), "A");
+        assert_eq!(key_position(0x28), Some((2, 10)), "apostrophe");
+        assert_eq!(key_position(0x2c), Some((3, 0)), "Z");
+        assert_eq!(key_position(0x56), Some((3, -1)), "ISO key");
+        assert_eq!(key_position(0x2a), None, "left Shift");
+        assert_eq!(key_position(0x39), None, "Space");
     }
 }
 

@@ -58,7 +58,10 @@ Repo is private until v0.1, then flipped public.
   network code) and `unflub.exe` (tray, settings, tour, updater, remote config, stats, crash reports). The app spawns
   the engine beside itself (`app/src-tauri/src/engine.rs`, kill-on-close Job Object, restart backoff 1 s doubling to
   5 min), over a per-user named pipe (DACL = user SID, mandatory label at the app's integrity level, `PIPE_REJECT_REMOTE_CLIENTS`, first instance, client pid
-  checked) with 4-byte-length JSON frames and a `Hello`/`Welcome` protocol version. Pause ends the engine process.
+  checked) with 4-byte-length JSON frames and a `Hello`/`Welcome` protocol version. Pipe deadlines use awake
+  time (`crates/unflub-engine/src/clock.rs`): `Instant` (QPC) counts through sleep, wait timeouts don't (#228).
+  After the handshake neither side has a deadline for a frame to start (`session::wait_frame`); the app's heartbeat
+  finds a stuck engine. Pause ends the engine process.
   `npm run tauri dev` still installs a real keyboard hook (through the engine): never in automation. Test IPC with
   `unflub-engine --test-ipc` (never hooks; `crates/unflub-engine/tests/ipc.rs`) or the in-process pipe pair tests.
 - No-network guard: `cargo test -p unflub-engine --test no_network -- --nocapture` (`cargo tree -p unflub-engine -e
@@ -77,7 +80,7 @@ Repo is private until v0.1, then flipped public.
   When focus leaves, the hold ends and the key is set aside. It is sent only if focus returns within
   one second to the original element with its own child ID and no input was missed (`policy::HeldFocus`,
   #66). Pause or quit sends a Backspace that is still held at its original focus. Learning after
-  `learnAfterUndos` undos (default 2), counts in `undo-counts.json` only with Stats "Keep a list" on, none while learning is off; Clear history clears them (engine too, via `undo_counts_epoch`). Never call `ISpellChecker::Add` (shared Windows
+  `learnAfterUndos` undos (default 2), never saved where `policy::keep_words` is false (terminals, unknown apps; `live.rs`, #226), counts in `undo-counts.json` only with Stats "Keep a list" on, none while learning is off; Clear history clears them (engine too, via `undo_counts_epoch`). Never call `ISpellChecker::Add` (shared Windows
   dictionary); `spell.rs` has a test that scans the workspace for it.
 - Engine panics: the engine's hook writes `engine-crash.json` (Sentry event JSON: `symbolic` debug images use the
   field names `name` and `id`, not `code_file`/`debug_id`) and ends the process with `TerminateProcess` (exit 101);
