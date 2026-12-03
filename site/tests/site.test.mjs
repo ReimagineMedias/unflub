@@ -325,6 +325,23 @@ test("close-up on a phone: the fixed word grows to its right, never back over \"
   assert.match(css, /translateY\(\.5em\) scale\(var\(--zoom,1\.8\)\)/, "the zoom feeds the up-close scale");
 });
 
+test("Everywhere on a short phone: the email shows Send and the app tabs stay on screen", () => {
+  const css = pages
+    .get("/")
+    .querySelectorAll("style")
+    .map((s) => s.textContent)
+    .join("\n");
+  // At 360x640 a 34svh window cut the email mid-line and hid Send. Short phones get a fixed window tall enough for
+  // the email's rows, made tighter, with a smaller heading, lead and caption so the tabs still fit.
+  const short = css.match(/@media \(width<=760px\) and \(height<=680px\)\{(.*?\})\}/);
+  assert.ok(short, "short-phone block for Everywhere");
+  const win = Number(short[1].match(/\.app[^{]*\.win\{height:(\d+)px\}/)?.[1]);
+  assert.ok(win >= 260 && win <= 290, `short-phone window height ${win}px`);
+  assert.match(short[1], /\.head[^{]*\.section-title[^{]*\{font-size:/, "smaller heading");
+  assert.match(short[1], /\.head[^{]*\.lead[^{]*\{font-size:/, "smaller lead");
+  assert.match(short[1], /\.mail-body[^{]*\{[^}]*padding-top:/, "tighter email body");
+});
+
 test("download layout: the Windows card keeps its button and the check never covers its status", () => {
   // Mac and Linux visitors may want unflub for another PC: the Windows card's button is never relabelled.
   const card = pages.get("/download/").querySelector("[data-dl-keep]");
