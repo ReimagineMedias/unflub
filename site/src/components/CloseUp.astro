@@ -98,6 +98,20 @@ const postChars = [...post].map((c, k) => ({ c, s: 76 + k * 0.9 }));
     font-size: 0.2em;
   }
 
+  /* Phones: the fixed word ends the first line at the screen's edge, so it comes forward from its right edge and
+     its capsule hangs from that edge too, instead of spilling off the screen. */
+  @media (max-width: 760px) {
+    .word {
+      transform-origin: 100% 70%;
+    }
+
+    .cap {
+      left: auto;
+      right: 0;
+      translate: none;
+    }
+  }
+
   .hint {
     max-width: 30em;
     font-size: clamp(1.0625rem, min(1.5vw, 2.5vh), 1.25rem);
