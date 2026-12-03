@@ -62,7 +62,7 @@ export function Row({ label, hint, children, stack }: { label: ReactNode; hint?:
 }
 
 /**
- * A link to one of our sites, opened in the browser through the opener plugin. The app window
+ * A link to one of our sites, opened in the browser by the app (`open_external`). The app window
  * ignores plain anchors that open a new tab, so this is the only link element (a test enforces it).
  */
 export function ExternalLink({ href, children, className = "link" }: { href: ExternalUrl; children: ReactNode; className?: string }) {

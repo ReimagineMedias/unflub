@@ -154,8 +154,10 @@ Repo is private until v0.1, then flipped public.
   either file wins, so a corrupt or downgraded settings.json never turns telemetry back on (#134). Only settings,
   privacy switches and crash files are in `%APPDATA%` (roaming); stats, undo counts, usage, install facts, rollout bucket, update stamp
   and manifest cache are in `%LOCALAPPDATA%\ca.rmgn.unflub` (`files::MACHINE_STATE`, moved once at startup, #120). All window strings are in `app/src/i18n/en.ts` (`t()`), tray strings in `strings.rs`. External
-  links only via `<ExternalLink>` / tauri-plugin-opener (scoped to github.com and unflub.rmgn.net); a cargo test fails
-  on raw `<a>` in `app/src`.
+  links only via `<ExternalLink>`, which calls the Rust `open_external` command: it checks `links::openable` and then
+  opens through tauri-plugin-opener from Rust (our GitHub owner, the sponsors page and unflub.rmgn.net). The window has
+  no `opener:` permission (its glob scope read `\` as `/`, #221); cargo tests fail on one, on raw `<a>` in `app/src`
+  and on a window import of the opener plugin.
 - The hook ignores unflub's own exe (HookOptions.excluded_apps), so Settings is never autocorrected; the first-run
   tour's practice box uses a separate engine over IPC (`tour.rs`). The adapter's hook watchdog (GetLastInputInfo vs
   last callback, plus resume/unlock re-arm) reinstalls dropped LL hooks (`HookEvent::HooksReinstalled`). Its backoff

@@ -1127,13 +1127,19 @@ fn open_settings(app: &AppHandle, page: Option<&str>) {
     }
 }
 
-fn open_url(app: &AppHandle, url: &str) {
-    if !links::openable(url) {
-        return;
-    }
-    if let Err(e) = app.opener().open_url(url, None::<&str>) {
-        eprintln!("open {url}: {e}");
-    }
+/// Open one of our sites in the browser, after [`links::openable`] accepts it.
+fn open_url(app: &AppHandle, url: &str) -> Result<(), String> {
+    links::open_checked(url, |url| {
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// The window's only way to open a link: it has no opener permission of its own (#221).
+#[tauri::command]
+fn open_external(app: AppHandle, url: String) -> Result<(), String> {
+    open_url(&app, &url)
 }
 
 /// The tray menu for the current state: an update or crash report waiting adds one item.
@@ -1240,6 +1246,12 @@ fn quit(app: &AppHandle) {
     app.exit(0);
 }
 
+fn tray_open(app: &AppHandle, url: &str) {
+    if let Err(e) = open_url(app, url) {
+        eprintln!("open {url}: {e}");
+    }
+}
+
 fn tray_install(app: &AppHandle, restart: bool) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -1277,8 +1289,8 @@ fn build_tray(app: &AppHandle, enabled: bool) -> tauri::Result<()> {
             },
             "crash" | "message" => open_settings(app, Some("about")),
             "tour" => open_settings(app, Some("tour")),
-            "support" => open_url(app, links::SPONSOR_URL),
-            "star" => open_url(app, links::REPO_URL),
+            "support" => tray_open(app, links::SPONSOR_URL),
+            "star" => tray_open(app, links::REPO_URL),
             "quit-update" => tray_install(app, false),
             "quit" => quit(app),
             _ => {}
@@ -1504,6 +1516,7 @@ pub fn run() {
             answer_crash_report,
             remote_message,
             dismiss_message,
+            open_external,
             input_interference,
             usage_event
         ])

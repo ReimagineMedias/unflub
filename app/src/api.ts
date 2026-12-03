@@ -1,8 +1,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import type { ExternalUrl } from "./links";
+import { isExternalUrl, type ExternalUrl } from "./links";
 import { wordKey } from "./dictionary";
 import { planImport, type Additions } from "./dictionaryImport";
 import {
@@ -147,9 +146,13 @@ export async function onOpenPage(cb: (page: string) => void): Promise<() => void
   return listen<string>("open-page", (e) => cb(e.payload));
 }
 
-/** Opens one of our sites in the browser. The only way the window opens a link. */
+/**
+ * Opens one of our sites in the browser. The only way the window opens a link: the window has no
+ * opener permission, so the app checks the address again (links.rs `openable`) and opens it (#221).
+ */
 export async function openExternal(url: ExternalUrl): Promise<void> {
-  if (inTauri) await openUrl(url);
+  if (!isExternalUrl(url)) throw new Error(`not one of our pages: ${url}`);
+  if (inTauri) await invoke("open_external", { url });
   else console.info("would open", url);
 }
 

@@ -8,8 +8,8 @@ export const LINKS = {
 } as const;
 
 /**
- * A link the opener plugin may open: the scope in capabilities/default.json allows our GitHub
- * owner, the sponsors page and the site only. Use `<ExternalLink>`; raw `<a>` links do nothing in
+ * A link the app may open: our GitHub owner, the sponsors page and the site only. The app checks
+ * it again (links.rs `openable`) before it opens it; the window has no opener permission. Use `<ExternalLink>`; raw `<a>` links do nothing in
  * the app window.
  */
 export type ExternalUrl = `https://github.com/${string}` | `https://unflub.rmgn.net/${string}`;
