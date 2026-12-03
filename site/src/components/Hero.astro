@@ -385,11 +385,13 @@ import TurnstileNotice from "./TurnstileNotice.astro";
     color: var(--win-muted);
   }
 
+  /* The oldest message fades out at the top instead of being cut through its letters. */
   .log {
     position: relative;
     flex: 1;
     min-height: 0;
     overflow: hidden;
+    mask-image: linear-gradient(transparent, #000 36px);
   }
 
   .track {
