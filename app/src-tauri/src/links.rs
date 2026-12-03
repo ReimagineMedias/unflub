@@ -206,12 +206,23 @@ mod tests {
     /// `open_external` command and [`open_checked`] instead.
     #[test]
     fn the_window_has_no_opener_permission() {
-        let cap: serde_json::Value =
-            serde_json::from_str(&read("capabilities/default.json")).unwrap();
-        for p in cap["permissions"].as_array().unwrap() {
-            let id = p.as_str().or_else(|| p["identifier"].as_str()).unwrap();
-            assert!(!id.starts_with("opener:"), "window has {id}");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let mut checked = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let cap: serde_json::Value =
+                serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            for p in cap["permissions"].as_array().unwrap() {
+                let id = p.as_str().or_else(|| p["identifier"].as_str()).unwrap();
+                assert!(!id.starts_with("opener:"), "{} has {id}", path.display());
+            }
+            checked += 1;
         }
+        assert!(checked > 0, "found the capability files");
         let lib = read("src/lib.rs");
         assert!(lib.contains("fn open_external("), "open_external command");
         assert!(lib.contains("            open_external,"), "registered");
@@ -281,7 +292,13 @@ mod tests {
                 }
                 let text = std::fs::read_to_string(&path).unwrap();
                 checked += 1;
-                for bad in ["<a ", "<a\n", "target=\"_blank\"", "window.open("] {
+                for bad in [
+                    "<a ",
+                    "<a\n",
+                    "target=\"_blank\"",
+                    "window.open(",
+                    "@tauri-apps/plugin-opener",
+                ] {
                     assert!(
                         !text.contains(bad),
                         "{} uses {bad:?}; use <ExternalLink> from components.tsx",
