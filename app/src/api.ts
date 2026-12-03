@@ -15,6 +15,10 @@ export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in
 
 const query = () => new URLSearchParams(window.location.search);
 
+/** The window sits on Mica (Windows 11; `open_settings` in lib.rs says so before the page
+ * loads). Without it the System theme keeps an opaque background. */
+export const micaBackdrop = inTauri && (window as Window & { __UNFLUB_MICA__?: boolean }).__UNFLUB_MICA__ === true;
+
 let mock: Settings = {
   ...defaultSettings,
   onboarded: !query().has("welcome"),
@@ -52,6 +56,17 @@ export async function settingsFileError(): Promise<string | null> {
 export async function onSettingsFileError(cb: (error: string | null) => void): Promise<() => void> {
   if (!inTauri) return () => {};
   return listen<string | null>("settings-file-error", (e) => cb(e.payload));
+}
+
+/** The settings in effect couldn't be saved yet: they apply until unflub restarts, and it keeps
+ * trying. Preview with ?unsaved. */
+export async function settingsUnsaved(): Promise<boolean> {
+  return inTauri ? invoke<boolean>("settings_unsaved") : query().has("unsaved");
+}
+
+export async function onSettingsUnsaved(cb: (unsaved: boolean) => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  return listen<boolean>("settings-unsaved", (e) => cb(e.payload));
 }
 
 export async function pauseControls(): Promise<PauseControls> {
@@ -241,6 +256,7 @@ const mockInfo = (): AppInfo => {
   return {
     installSource: (query().get("source") as AppInfo["installSource"] | null) ?? "installer",
     loginAllowed: !query().has("portable"),
+    crashReportsAvailable: !query().has("nocrashreports"),
     managed: { disableUpdates: managed, disableUsageStats: managed, disableCrashReports: managed, disableRemoteConfig: managed },
   };
 };

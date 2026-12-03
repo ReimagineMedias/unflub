@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readableAccent, systemTourKeyAccent } from "./accentContrast";
 import {
-  answerCrashReport, appInfo, appVersion, checkForUpdates, crashReportPending, dismissMessage, getSettings, inTauri,
+  answerCrashReport, appInfo, appVersion, checkForUpdates, crashReportPending, dismissMessage, getSettings, micaBackdrop,
   inputInterference, onInputInterference, onPauseControls, pauseControls, resumeAutocorrect, setPauseShortcut,
   installUpdate, onCrashReport, onOpenPage, onRemoteMessage, onSettingsChanged, onUpdateStatus, remoteMessage,
-  onSettingsFileError, reportUsage, resetSettings, setSettings, settingsFileError, systemLook, updateStatus,
+  onSettingsFileError, onSettingsUnsaved, reportUsage, resetSettings, setSettings, settingsFileError, settingsUnsaved,
+  systemLook, updateStatus,
 } from "./api";
 import { AppIcon, ChipList, ExternalLink, Logo, NavIcon, PowerSwitch, Row, Segmented, Slider, Switch } from "./components";
 import { ReleaseNotes } from "./ReleaseNotes";
@@ -167,6 +168,7 @@ export default function App() {
   const [controls, setControls] = useState<PauseControls>({ paused: false, shortcutUnavailable: false });
   const [fileError, setFileError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [notSaved, setNotSaved] = useState(false);
   const [message, setMessage] = useState<RemoteMessage | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -208,6 +210,7 @@ export default function App() {
     inputInterference().then(setInterference);
     pauseControls().then(setControls);
     settingsFileError().then(setFileError);
+    settingsUnsaved().then(setNotSaved);
     remoteMessage().then(setMessage);
     appInfo().then(setInfo);
     const offs: Promise<() => void>[] = [
@@ -217,6 +220,7 @@ export default function App() {
       onInputInterference(setInterference),
       onPauseControls(setControls),
       onSettingsFileError(setFileError),
+      onSettingsUnsaved(setNotSaved),
       onRemoteMessage(setMessage),
       onOpenPage((p) => {
         if (p === "tour") setTouring(true);
@@ -243,7 +247,7 @@ export default function App() {
     const root = document.documentElement;
     root.dataset.theme = theme;
     root.dataset.mode = mode;
-    if (inTauri) root.dataset.tauri = "";
+    if (micaBackdrop) root.dataset.backdrop = "mica";
     if (theme === "system") {
       const dark = mode === "dark";
       const accent = look.accent ?? (dark ? "#60cdff" : "#005fb8");
@@ -373,7 +377,8 @@ export default function App() {
       <main>
         {fileError && <p className="banner" role="alert">{t("settings.fileError", { message: fileError })}</p>}
         {saveError && <p className="banner" role="alert">{t("settings.saveError", { message: saveError })}</p>}
-        <Banners crash={crash} onCrash={answerCrash} interference={interference} update={u} autoUpdate={s.autoUpdate}
+        {notSaved && <p className="banner" role="alert">{t("settings.unsaved")}</p>}
+        <Banners crash={crash && info?.crashReportsAvailable === true} onCrash={answerCrash} interference={interference} update={u} autoUpdate={s.autoUpdate}
           onInstall={install} onDetails={() => setPage("about")} />
 
         {page === "general" && (

@@ -103,6 +103,9 @@ pub struct AppInfo {
     /// Runs from an installed location, so it may add itself to start at login
     /// (`install::login_allowed`).
     pub login_allowed: bool,
+    /// Built with somewhere to send crash reports (`crash::enabled`). Without it the window
+    /// hides the crash-report switch and never asks to send one (#71).
+    pub crash_reports_available: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -171,7 +174,8 @@ fn set_settings(
     })
     .map_err(|e| e.to_string())?;
     app.state::<Usage>().personal_words_added(added);
-    // Saved to disk now; words learned during the save stay pending.
+    // In the settings now (saved, or kept until a retry saves them); words learned during the
+    // save stay pending.
     if changes_words {
         let mut learned = state.pending_learned.lock().unwrap();
         forget_removed(&mut learned, &removed);
@@ -533,21 +537,20 @@ fn effective_settings(app: &AppHandle) -> Settings {
 
 /// Change the settings and save them, sync side effects (login item, tray, privacy switches),
 /// then tell every window. `change` gets the latest settings, and changes never overlap
-/// (`Store::update`), so a word learned while the window saves isn't lost.
+/// (`Store::update`), so a word learned while the window saves isn't lost. A change whose file
+/// write fails still applies for this run (#86); the window shows that it isn't saved yet.
 fn update_settings(
     app: &AppHandle,
     change: impl FnOnce(&mut Settings),
 ) -> std::io::Result<Settings> {
     let state = app.state::<AppState>();
-    let (prev, next) = state
+    let updated = state
         .store
         .update(&state.settings, change)
         .inspect_err(|e| {
             diagnostics::record(diagnostics::Event::SettingsSaveFailed(e.kind()));
         })?;
-
-    settings_changed(app, &prev, &next);
-    Ok(next)
+    Ok(settings_updated(app, updated))
 }
 
 fn update_settings_checked(
@@ -555,12 +558,33 @@ fn update_settings_checked(
     change: impl FnOnce(&mut Settings) -> std::io::Result<()>,
 ) -> std::io::Result<Settings> {
     let state = app.state::<AppState>();
-    let (prev, next) = state
+    let updated = state
         .store
         .update_checked(&state.settings, *app.state::<AppInfo>(), change)
         .inspect_err(|e| diagnostics::record(diagnostics::Event::SettingsSaveFailed(e.kind())))?;
-    settings_changed(app, &prev, &next);
-    Ok(next)
+    Ok(settings_updated(app, updated))
+}
+
+fn settings_updated(app: &AppHandle, updated: settings::Updated) -> Settings {
+    note_save(app, &updated.saved);
+    settings_changed(app, &updated.prev, &updated.next);
+    updated.next
+}
+
+/// Emitted with `true` while the settings in effect couldn't be saved, `false` once they are.
+const SETTINGS_UNSAVED_EVENT: &str = "settings-unsaved";
+
+#[tauri::command]
+fn settings_unsaved(app: AppHandle) -> bool {
+    app.state::<AppState>().store.unsaved()
+}
+
+fn note_save(app: &AppHandle, saved: &std::io::Result<()>) {
+    if let Err(e) = saved {
+        eprintln!("settings: can't save, the change applies until restart: {e}");
+        diagnostics::record(diagnostics::Event::SettingsSaveFailed(e.kind()));
+    }
+    let _ = app.emit(SETTINGS_UNSAVED_EVENT, settings_unsaved(app.clone()));
 }
 
 fn settings_changed(app: &AppHandle, prev: &Settings, next: &Settings) {
@@ -663,6 +687,7 @@ fn watch_settings(app: AppHandle) {
                                 settings_changed(app, &prev, &next);
                             }
                             report_settings_file_error(app, None);
+                            note_save(app, &Ok(()));
                         }
                         Ok(None) => {}
                         Err(e) => report_settings_file_error(app, Some(e.to_string())),
@@ -673,6 +698,22 @@ fn watch_settings(app: AppHandle) {
                     &app,
                     Some(format!("Couldn't check settings.json. {e}")),
                 ),
+            }
+            if state.store.unsaved() {
+                // Off the main thread: a retry creates, flushes and replaces a file. It backs off
+                // from 2 s to 5 min (`settings::retry_delay`); the next change tries at once.
+                let handle = app.clone();
+                let retried = tauri::async_runtime::spawn_blocking(move || {
+                    let state = handle.state::<AppState>();
+                    state
+                        .store
+                        .retry_unsaved(&state.settings, Some(std::time::Instant::now()))
+                })
+                .await;
+                if let Ok(Some(Ok(()))) = retried {
+                    eprintln!("settings: saved after an earlier failure");
+                    note_save(&app, &Ok(()));
+                }
             }
         }
     });
@@ -891,6 +932,12 @@ fn stop_on_exit(app: &AppHandle) {
         state
             .stopping
             .store(true, std::sync::atomic::Ordering::Relaxed);
+        // Last chance for settings a failed save kept in memory (learned words, #86).
+        if let Some(Err(e)) = state.store.retry_unsaved(&state.settings, None) {
+            eprintln!(
+                "settings: still can't save on quit, changes since the failure are lost: {e}"
+            );
+        }
     }
     stop_engine(app);
 }
@@ -940,7 +987,10 @@ fn sync_login_truth(app: &AppHandle) {
         .store
         .update(&state.settings, |s| s.start_at_login = actual)
     {
-        Ok((_, next)) => emit_settings(app, &next),
+        Ok(updated) => {
+            note_save(app, &updated.saved);
+            emit_settings(app, &updated.next);
+        }
         Err(e) => eprintln!("start at login: {e}"),
     }
 }
@@ -1043,13 +1093,20 @@ fn open_settings(app: &AppHandle, page: Option<&str>) {
         .inner_size(880.0, 620.0)
         .min_inner_size(680.0, 520.0)
         .center();
+    // Transparent only over Mica: on Windows 10 nothing would paint behind the System theme.
+    // The page reads the flag to keep its opaque background otherwise (`micaBackdrop`, api.ts).
     #[cfg(windows)]
-    let builder = builder
-        .transparent(true)
-        .effects(tauri::utils::config::WindowEffectsConfig {
-            effects: vec![tauri::window::Effect::Mica],
-            ..Default::default()
-        });
+    let builder = if system::has_mica(system::windows_build()) {
+        builder
+            .transparent(true)
+            .effects(tauri::utils::config::WindowEffectsConfig {
+                effects: vec![tauri::window::Effect::Mica],
+                ..Default::default()
+            })
+            .initialization_script("window.__UNFLUB_MICA__ = true;")
+    } else {
+        builder
+    };
     match builder.build() {
         Ok(win) => {
             if !correction_enabled(app) {
@@ -1277,11 +1334,13 @@ pub fn run() {
                         disable_remote_config: true,
                     },
                     login_allowed: false,
+                    crash_reports_available: crash::enabled(),
                 },
                 None => AppInfo {
                     install_source,
                     managed: Managed::read(),
                     login_allowed: install::login_allowed(install_source),
+                    crash_reports_available: crash::enabled(),
                 },
             };
             app.manage(info);
@@ -1415,6 +1474,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings,
             settings_file_error,
+            settings_unsaved,
             set_settings,
             reset_settings,
             pause_controls,
@@ -1455,6 +1515,22 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #71: the window learns whether this build can send crash reports at all.
+    #[test]
+    fn the_window_knows_whether_crash_reports_can_be_sent() {
+        let info = AppInfo {
+            install_source: InstallSource::Installer,
+            managed: Managed::default(),
+            login_allowed: true,
+            crash_reports_available: crash::enabled(),
+        };
+        let json = serde_json::to_value(info).unwrap();
+        assert_eq!(json["crashReportsAvailable"], crash::enabled());
+        if option_env!("SENTRY_DSN").is_none_or(|d| d.trim().is_empty()) {
+            assert_eq!(json["crashReportsAvailable"], false, "no DSN in this build");
+        }
+    }
 
     #[test]
     fn a_window_patch_keeps_word_sources_clean_for_the_checked_save() {
