@@ -433,6 +433,8 @@ test("polish: readable keycap and line numbers, FAQ hover, a soft chat edge, dis
     .join("\n");
   // #e8b4a6 is 5.0:1 on its own 16% tint over the capsule; #e0a595 was 4.4:1.
   assert.match(css, /--keycap:#e8b4a6/, "keycap is AA");
+  // The settings preview pill copies the app: the same lighter keycap text over the #e0a595 tint.
+  assert.match(css, /--pill-key:#e8b4a6;--pill-key-tint:#e0a595/, "settings preview keycap matches the app");
   // Code line numbers use the full muted colour (5.6:1), not 60% of it (2.5:1).
   assert.match(css, /\.ed-code[^{]*li[^{]*:before\{[^}]*color:var\(--win-muted\)/, "line numbers are AA");
   assert.match(css, /summary[^{,]*:hover h3[^{]*\{[^}]*color:var\(--accent\)/, "FAQ questions turn rose on hover");

@@ -124,7 +124,10 @@ pub struct PillConfig {
     pub duration_ms: u32,
     pub background: Rgba,
     pub text: Rgba,
+    /// The undo keycap's text.
     pub keycap: Rgba,
+    /// The undo keycap's box, drawn at 16% over the background.
+    pub keycap_tint: Rgba,
     /// The underline.
     pub accent: Rgba,
     /// The "Undo?" pill while a first Backspace is held: its background and underline.
@@ -155,7 +158,8 @@ impl Default for PillConfig {
             duration_ms: DEFAULT_DURATION_MS,
             background: Rgba::hex(0x2D1916),
             text: Rgba::hex(0xF2E6E3),
-            keycap: Rgba::hex(0xE0A595),
+            keycap: Rgba::hex(0xE8B4A6),
+            keycap_tint: Rgba::hex(0xE0A595),
             accent: Rgba::hex(0xB06A5C),
             alert: Rgba::hex(0xC0392B),
             alert_text: Rgba::hex(0xFFFFFF),
@@ -170,6 +174,7 @@ pub struct DrawColours {
     pub background: Rgba,
     pub text: Rgba,
     pub keycap: Rgba,
+    pub keycap_tint: Rgba,
     pub accent: Rgba,
 }
 
@@ -181,12 +186,14 @@ impl PillConfig {
                 background: self.alert,
                 text: self.alert_text,
                 keycap: self.alert_text,
+                keycap_tint: self.alert_text,
                 accent: self.alert,
             },
             _ => DrawColours {
                 background: self.background,
                 text: self.text,
                 keycap: self.keycap,
+                keycap_tint: self.keycap_tint,
                 accent: self.accent,
             },
         }
@@ -1568,7 +1575,7 @@ mod win {
                             y: cap.y + layout.key.y,
                             ..layout.key
                         };
-                        let fill = brush(&rt, colours.keycap, 0.16)?;
+                        let fill = brush(&rt, colours.keycap_tint, 0.16)?;
                         rt.FillRoundedRectangle(&rounded(key, dip::KEY_RADIUS), &fill);
                     }
                     rt.DrawTextLayout(
@@ -1885,7 +1892,9 @@ mod tests {
             }
         );
         assert_eq!(c.text, Rgba::hex(0xF2E6E3));
-        assert_eq!(c.keycap, Rgba::hex(0xE0A595));
+        // The keycap text is lighter than its tint so it reads at 5.0:1 (#E0A595 was 4.4:1).
+        assert_eq!(c.keycap, Rgba::hex(0xE8B4A6));
+        assert_eq!(c.keycap_tint, Rgba::hex(0xE0A595));
         assert_eq!(c.accent, Rgba::hex(0xB06A5C));
         assert_eq!(c.clone().clamped(), c);
     }

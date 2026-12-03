@@ -19,7 +19,10 @@ pub fn is_dark(appearance: Appearance, os: &OsLook) -> bool {
 pub struct PillColours {
     pub background: Rgba,
     pub text: Rgba,
+    /// The undo keycap's text.
     pub keycap: Rgba,
+    /// The undo keycap's box (drawn at 16%).
+    pub keycap_tint: Rgba,
     pub accent: Rgba,
 }
 
@@ -28,6 +31,7 @@ const fn colours(background: Rgba, text: u32, keycap: u32, accent: u32) -> PillC
         background,
         text: Rgba::hex(text),
         keycap: Rgba::hex(keycap),
+        keycap_tint: Rgba::hex(keycap),
         accent: Rgba::hex(accent),
     }
 }
@@ -36,7 +40,11 @@ const fn colours(background: Rgba, text: u32, keycap: u32, accent: u32) -> PillC
 /// theme only.
 pub fn pill_colours(theme: Theme, dark: bool, accent: Option<&str>) -> PillColours {
     match (theme, dark) {
-        (Theme::Unflub, false) => colours(Rgba::hex(0x2D1916), 0xF2E6E3, 0xE0A595, 0xB06A5C),
+        // The keycap text is lighter than its #E0A595 tint so it reads at 5:1, as on the site.
+        (Theme::Unflub, false) => PillColours {
+            keycap_tint: Rgba::hex(0xE0A595),
+            ..colours(Rgba::hex(0x2D1916), 0xF2E6E3, 0xE8B4A6, 0xB06A5C)
+        },
         (Theme::Unflub, true) => colours(Rgba::hex(0xF2E6E3), 0x2D1916, 0x79453A, 0xD08A7B),
         (Theme::Paper, false) => colours(Rgba::hex(0x292827), 0xE7E2DA, 0xC69C72, 0xA77A55),
         (Theme::Paper, true) => colours(Rgba::hex(0xE7E2DA), 0x292827, 0xA77A55, 0xC69C72),
@@ -62,6 +70,7 @@ pub fn pill_colours(theme: Theme, dark: bool, accent: Option<&str>) -> PillColou
                 background: Rgba::hex(background),
                 text: Rgba::hex(text),
                 keycap: accent,
+                keycap_tint: accent,
                 accent,
             }
         }
@@ -105,6 +114,7 @@ pub fn pill_config(s: &PillSettings, os: &OsLook) -> PillConfig {
         background: c.background,
         text: c.text,
         keycap: c.keycap,
+        keycap_tint: c.keycap_tint,
         accent: c.accent,
         alert: alert(dark),
         alert_text: Rgba::hex(if dark { 0x1B1B1B } else { 0xFFFFFF }),
@@ -153,7 +163,7 @@ mod tests {
             (
                 Theme::Unflub,
                 false,
-                [0x2D1916, 0xF2E6E3, 0xE0A595, 0xB06A5C],
+                [0x2D1916, 0xF2E6E3, 0xE8B4A6, 0xB06A5C],
             ),
             (
                 Theme::Unflub,
@@ -184,6 +194,14 @@ mod tests {
                 (rgb(bg), rgb(text), rgb(key), rgb(accent)),
                 "{theme:?} dark={dark}"
             );
+            // Only the default light pill has a keycap text lighter than its tint.
+            let tint = pill_colours(theme, dark, Some("#123456")).keycap_tint;
+            let expected = if (theme, dark) == (Theme::Unflub, false) {
+                0xE0A595
+            } else {
+                key
+            };
+            assert_eq!(tint, rgb(expected), "{theme:?} dark={dark} tint");
         }
         let ink = pill_colours(Theme::Ink, false, None);
         assert_eq!(
