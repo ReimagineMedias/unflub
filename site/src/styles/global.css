@@ -334,7 +334,7 @@ html[data-os="mobile"] .dl svg {
 
 .prose h1 {
   font-size: clamp(2.5rem, min(6vw, 10vh), 4.25rem);
-  line-height: 1;
+  line-height: 1.04;
   letter-spacing: -0.05em;
   margin-bottom: 24px;
 }
@@ -351,8 +351,8 @@ html[data-os="mobile"] .dl svg {
   margin: 32px 0 8px;
 }
 
-.prose p,
-.prose li {
+/* Leads and small notes keep their muted colour. */
+.prose :is(p, li):not(.lead, .small) {
   color: color-mix(in srgb, var(--ink) 86%, var(--ground));
 }
 

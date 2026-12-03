@@ -93,8 +93,13 @@ const words: Record<Mark, string> = { yes: "Yes", no: "No", partial: "Partly", u
     border-bottom: 1px solid var(--line);
   }
 
+  /* Sticky like the tool names below it, so scrolled headers slide under it, not over the tool column. */
   thead th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 2;
     width: 17%;
+    background: var(--surface);
   }
 
   tbody tr + tr > * {

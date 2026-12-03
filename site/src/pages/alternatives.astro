@@ -100,8 +100,10 @@ const faq = [
 </Base>
 
 <style>
+  /* The header shares the article's column, and the table's own heading is a section heading, not a second
+     display title. */
   .top {
-    width: var(--page);
+    width: min(720px, 100% - 2 * var(--gutter));
     margin-inline: auto;
     padding-top: calc(var(--header) + clamp(24px, 5vw, 64px));
     display: grid;
@@ -110,7 +112,7 @@ const faq = [
 
   .top h1 {
     max-width: 18em;
-    font-size: clamp(2.25rem, min(5vw, 8vh), 3.75rem);
+    font-size: clamp(2.25rem, min(4.4vw, 7vh), 3rem);
     line-height: 1.02;
     letter-spacing: -0.045em;
   }
@@ -137,6 +139,18 @@ const faq = [
 
   .top + :global(.compare) {
     padding-top: clamp(40px, 8vh, 80px);
+  }
+
+  .top + :global(.compare) :global(.section-head) {
+    max-width: 720px;
+    margin-inline: auto;
+    margin-bottom: 32px;
+    gap: 12px;
+  }
+
+  .top + :global(.compare) :global(.section-title) {
+    font-size: clamp(1.5rem, 3vw, 2rem);
+    line-height: 1.15;
   }
 
   .more {
