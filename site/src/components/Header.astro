@@ -41,11 +41,22 @@ const links = [
   import "../scripts/download";
   import "../scripts/night";
 
-  // The Sections menu closes once a section is picked.
+  // The Sections menu closes once a section is picked, on Escape (focus goes back to its button) and on a tap
+  // anywhere else.
   const menu = document.querySelector<HTMLDetailsElement>("[data-menu]");
-  menu?.addEventListener("click", (e) => {
-    if ((e.target as Element).closest("a")) menu.open = false;
-  });
+  if (menu) {
+    menu.addEventListener("click", (e) => {
+      if ((e.target as Element).closest("a")) menu.open = false;
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !menu.open) return;
+      menu.open = false;
+      menu.querySelector("summary")?.focus();
+    });
+    document.addEventListener("pointerdown", (e) => {
+      if (menu.open && !menu.contains(e.target as Node)) menu.open = false;
+    });
+  }
 </script>
 
 <style>
@@ -97,10 +108,9 @@ const links = [
     opacity: 1;
   }
 
-  /* The overlay never covers the real nav while someone is using it: on keyboard focus or pointer hover it steps
-     aside, so the focus ring and hover state always show. Visibility, because the scroll animation owns opacity. */
-  .site-header:focus-within .night,
-  .site-header:has(.day:hover) .night {
+  /* On keyboard focus the overlay steps aside, so the real focus ring always shows. Visibility, because the scroll
+     animation owns opacity. A pointer doesn't move it: the night copy shows the hovered item itself (below). */
+  .site-header:has(:focus-visible) .night {
     visibility: hidden;
   }
 
@@ -166,6 +176,25 @@ const links = [
 
   .night ul span {
     color: var(--brown);
+    transition:
+      color 0.15s ease,
+      background-color 0.15s ease;
+  }
+
+  /* The night copy mirrors hover on the real nav underneath, item by item. */
+  .site-header:has(.day li:nth-child(1) a:hover) .night li:nth-child(1) span,
+  .site-header:has(.day li:nth-child(2) a:hover) .night li:nth-child(2) span,
+  .site-header:has(.day li:nth-child(3) a:hover) .night li:nth-child(3) span,
+  .site-header:has(.day li:nth-child(4) a:hover) .night li:nth-child(4) span,
+  .site-header:has(.day li:nth-child(5) a:hover) .night li:nth-child(5) span,
+  .site-header:has(.day .menu summary:hover) .night .menu-label,
+  .site-header:has(.day .menu[open]) .night .menu-label {
+    color: var(--espresso);
+    background: rgba(45, 25, 22, 0.08);
+  }
+
+  .site-header:has(.day .nav-dl:hover) .night .nav-dl {
+    background: #4a2c27;
   }
 
   .nav-dl {
@@ -248,7 +277,10 @@ const links = [
     padding: 8px;
     border-radius: 22px;
     background: var(--espresso);
-    box-shadow: 0 16px 40px -12px rgba(45, 25, 22, 0.6);
+    /* A hairline ring, so the menu keeps its edge over the night. */
+    box-shadow:
+      0 0 0 1px rgba(242, 230, 227, 0.16),
+      0 16px 40px -12px rgba(45, 25, 22, 0.6);
   }
 
   .menu ul a {
