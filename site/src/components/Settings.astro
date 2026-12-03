@@ -480,6 +480,19 @@ const apps = ["windowsterminal.exe", "powershell.exe", "cmd.exe", "wsl.exe", "ke
     margin: 12px auto 0;
   }
 
+  /* In dark mode the window is dark too: a Windows dark title bar, and dark scrollbars inside. */
+  .settings :global(.settings-win:has(.app[data-mode="dark"])) {
+    --win: #202020;
+    --win-chrome: #202020;
+    --win-ink: #ffffff;
+    --win-muted: #c5c5c5;
+    --win-line: rgba(255, 255, 255, 0.08);
+  }
+
+  .app[data-mode="dark"] {
+    color-scheme: dark;
+  }
+
   .settings :global(.settings-win) {
     max-width: 1040px;
     height: clamp(560px, 60vw, 660px);
@@ -1057,6 +1070,14 @@ const apps = ["windowsterminal.exe", "powershell.exe", "cmd.exe", "wsl.exe", "ke
 
   .preview :global(.fx::after) {
     background: var(--accent);
+  }
+
+  /* The still preview (reduced motion) follows the picked style: no underline, no capsule, or neither. */
+  .preview[data-pill-style="capsule"] :global(.fx::after),
+  .preview[data-pill-style="off"] :global(.fx::after),
+  .preview[data-pill-style="underline"] :global(.pill.static),
+  .preview[data-pill-style="off"] :global(.pill.static) {
+    visibility: hidden;
   }
 
   @media (max-width: 760px) {
