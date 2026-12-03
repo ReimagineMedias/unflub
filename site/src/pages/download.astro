@@ -43,6 +43,8 @@ import TurnstileNotice from "../components/TurnstileNotice.astro";
   <h2>After you install</h2>
   <ol>
     <li>
+      {/* Unsigned until the "Windows code signing (when configured)" step in .github/workflows/release.yml has its
+          secrets. Once releases are signed, drop this SmartScreen sentence and README.md install step 3. */}
       Run the installer. Windows may show a SmartScreen warning because the installer isn't signed yet. Choose More info, then
       Run anyway.
     </li>

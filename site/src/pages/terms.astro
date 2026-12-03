@@ -60,8 +60,10 @@ import { SITE } from "../data/site";
 
   <h2>Updates</h2>
   <p>
-    unflub checks for updates when it starts and once a day after that. With Automatic updates on, as it is when you install
-    unflub, it downloads new versions and installs them when you restart or quit it. Updates come only from our signed releases,
+    unflub checks for updates a couple of minutes after it starts (unless it checked in the last hour) and once a day after
+    that. With Automatic updates on, as it is when you install unflub with our installer, it downloads new versions and
+    installs them when you restart or quit it. Copies installed with winget, Scoop, Chocolatey or the Microsoft Store update
+    through those instead. Updates come only from our signed releases,
     and unflub checks the signature before it installs anything. Turning off Automatic updates in Settings &gt; Privacy stops
     the downloads, not the check: unflub still tells you on the About page when an update is ready.
   </p>

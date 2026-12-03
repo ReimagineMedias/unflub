@@ -304,21 +304,29 @@ test("undo copy matches the app: Backspace twice, and learning after the same fi
   assert.match(readme, /Press Backspace twice right after a fix and your word comes back\. Undo the same fix twice/);
 });
 
-test("update check copy matches the app: at every start and daily, whatever Automatic updates says", () => {
-  // updates.rs: the manifest is fetched at launch and checked daily; autoUpdate only decides the download.
+test("update check copy matches the app: soon after start and daily, whatever Automatic updates says", () => {
+  // updates.rs: the first check waits FIRST_CHECK_DELAY (2 min) and skips if the last one was within
+  // min_check_interval_h (remote.rs, default 1 h), then runs daily; autoUpdate only decides the download, and
+  // only installer copies download at all (install_source.self_updates()).
   const readme = readFileSync(new URL("../../README.md", import.meta.url), "utf8").replace(/\s+/g, " ");
   for (const [where, text] of [...[...pages].map(([path, doc]) => [path, proseOf(doc)]), ["README.md", readme]]) {
     assert.doesNotMatch(text, /(^|[.>] )Once a day,? (it|unflub) (checks|downloads)|checks for updates once a day/, `${where} says the check is only daily`);
+    assert.doesNotMatch(text, /every time unflub starts|at every start|checks for updates when it starts|When it starts and once a day/i, `${where} says the check runs right at start`);
     assert.doesNotMatch(text, /stops checking|choose on first run/i, `${where} promises a switch that doesn't exist`);
   }
   for (const [path, doc] of pages) {
     assert.equal(doc.querySelector('[role="switch"][aria-label="Check for updates"]'), null, `${path} shows a Check for updates switch`);
   }
   const privacy = proseOf(pages.get("/privacy/"));
-  assert.match(privacy, /Every time unflub starts, and once a day after that, it downloads a signed list of releases/);
+  assert.match(privacy, /A couple of minutes after unflub starts \(unless it checked in the last hour\), and once a day after that, it downloads a signed list of releases/);
+  assert.match(privacy, /Copies installed with winget, Scoop, Chocolatey or the Microsoft Store don't download updates themselves/);
   assert.match(privacy, /Off, unflub still checks and shows the update on the About page/);
-  assert.match(proseOf(pages.get("/terms/")), /Turning off Automatic updates in Settings > Privacy stops the downloads, not the check/);
-  assert.match(readme, /At every start and once a day, unflub downloads/);
+  const terms = proseOf(pages.get("/terms/"));
+  assert.match(terms, /checks for updates a couple of minutes after it starts \(unless it checked in the last hour\) and once a day after that/);
+  assert.match(terms, /Copies installed with winget, Scoop, Chocolatey or the Microsoft Store update through those instead/);
+  assert.match(terms, /Turning off Automatic updates in Settings > Privacy stops the downloads, not the check/);
+  assert.match(readme, /A couple of minutes after it starts \(unless it checked in the last hour\) and once a day after that, unflub downloads/);
+  assert.match(readme, /Copies installed with winget, Scoop, Chocolatey or the Microsoft Store update through those instead/);
   const architecture = readFileSync(new URL("../../docs/architecture.md", import.meta.url), "utf8").replace(/\s+/g, " ");
   assert.doesNotMatch(architecture, /the only thing unflub posts is usage stats/, "architecture.md forgets crash reports");
 });
