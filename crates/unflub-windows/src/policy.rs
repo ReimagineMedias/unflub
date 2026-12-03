@@ -147,17 +147,23 @@ impl PendingWord {
 pub const DRY_RUN: &str = "dry run";
 
 /// Why an action the corrector asked for must not be injected, if it mustn't. A dry run vetoes
-/// everything, so the hook never injects input or swallows a key.
+/// everything, so the hook never injects input or swallows a key. `after_dead_key`: the key
+/// completes a dead key (#68), see [`crate::translate::Translated::Composed`].
 pub fn injection_veto(
     key: Key,
     mods: Modifiers,
     auto_repeat: bool,
     dry_run: bool,
+    after_dead_key: bool,
 ) -> Option<&'static str> {
     if dry_run {
         Some(DRY_RUN)
     } else if key == Key::Reset {
         Some("not a typed key")
+    } else if after_dead_key {
+        // The app is still holding the accent and composes it with this key. Swallowed, the
+        // accent would stay pending and compose with the first key we inject instead.
+        Some("dead key")
     } else if mods.shortcut() {
         // Backspaces sent with Ctrl/Alt/Win held would become Ctrl+Backspace (delete word) etc.
         Some("modifier held")
@@ -812,29 +818,40 @@ mod tests {
             alt: true,
             ..NONE
         };
-        assert_eq!(injection_veto(Key::Boundary(' '), NONE, false, false), None);
-        assert_eq!(injection_veto(Key::Backspace, NONE, false, false), None);
         assert_eq!(
-            injection_veto(Key::Boundary('?'), shift, false, false),
+            injection_veto(Key::Boundary(' '), NONE, false, false, false),
             None
         );
         assert_eq!(
-            injection_veto(Key::Boundary('\n'), NONE, false, false),
+            injection_veto(Key::Backspace, NONE, false, false, false),
             None
         );
         assert_eq!(
-            injection_veto(Key::Boundary('\n'), shift, false, false),
+            injection_veto(Key::Boundary('?'), shift, false, false, false),
+            None
+        );
+        assert_eq!(
+            injection_veto(Key::Boundary('\n'), NONE, false, false, false),
+            None
+        );
+        assert_eq!(
+            injection_veto(Key::Boundary('\n'), shift, false, false, false),
             Some("Shift+Enter")
         );
         assert_eq!(
-            injection_veto(Key::Boundary('@'), altgr, false, false),
+            injection_veto(Key::Boundary('@'), altgr, false, false, false),
             Some("modifier held")
         );
         assert_eq!(
-            injection_veto(Key::Boundary(' '), NONE, true, false),
+            injection_veto(Key::Boundary(' '), NONE, true, false, false),
             Some("auto-repeat")
         );
-        assert!(injection_veto(Key::Reset, NONE, false, false).is_some());
+        assert!(injection_veto(Key::Reset, NONE, false, false, false).is_some());
+        // #68: `teh"` then Space on US-International. The Space only completes the quote.
+        assert_eq!(
+            injection_veto(Key::Boundary('"'), shift, false, false, true),
+            Some("dead key")
+        );
     }
 
     /// Review finding 3: an injected key with Ctrl held on the keyboard is vetoed too.
@@ -845,13 +862,19 @@ mod tests {
         for physical in [ctrl, win, Modifiers { alt: true, ..NONE }] {
             let mods = veto_modifiers(NONE, physical);
             assert_eq!(
-                injection_veto(Key::Boundary(' '), mods, false, false),
+                injection_veto(Key::Boundary(' '), mods, false, false, false),
                 Some("modifier held"),
                 "{physical:?}"
             );
         }
         assert_eq!(
-            injection_veto(Key::Boundary(' '), veto_modifiers(NONE, NONE), false, false),
+            injection_veto(
+                Key::Boundary(' '),
+                veto_modifiers(NONE, NONE),
+                false,
+                false,
+                false
+            ),
             None
         );
         let caps = Modifiers {
@@ -881,7 +904,10 @@ mod tests {
         ] {
             for mods in [NONE, shift] {
                 for repeat in [false, true] {
-                    assert_eq!(injection_veto(key, mods, repeat, true), Some(DRY_RUN));
+                    assert_eq!(
+                        injection_veto(key, mods, repeat, true, false),
+                        Some(DRY_RUN)
+                    );
                 }
             }
         }

@@ -47,6 +47,10 @@ Repo is private until v0.1, then flipped public.
   `cargo run --release --bin unflub-cli -- --demo` (rules teh/adn/recieve). Never run it in automation on a machine someone
   is typing on, except with `--dry-run`.
 - Windows `ISpellChecker::Check` reports any word of 64+ UTF-16 units as correct.
+- Dead keys (measured 2026-12-02, Canadian French, two processes): the kernel's dead-key state is shared by every
+  process, and `ToUnicodeEx` with flag `0x4` reads it without changing it. After another process takes a dead key,
+  the next key's lookup returns the composed letter (ret 1) or accent + key (ret 2, buffer `[accent, key]`); a
+  second dead key gives both accents. A flag-0 call would set or clear it for the user's app, so never make one.
 - Fixes type each character with its key on the focused app's layout (`inject::with_keys`: `VkKeyScanExW`, checked
   with `ToUnicodeEx` against Shift and Caps Lock, no AltGr, no dead keys), pressing and releasing Shift around them
   and leaving it as the user holds it (`key_events`). Only characters without such a key go as `KEYEVENTF_UNICODE`
