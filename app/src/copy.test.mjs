@@ -35,3 +35,7 @@ test("the tour pill is announced in words, not its symbols", () => {
 test("labels that only a screen reader hears exist for the add fields and the update dot", () => {
   for (const key of ["apps.add", "dictionary.words.add", "nav.about.update"]) assert.ok(en[key], key);
 });
+
+test("the word field's spoken name contains its visible placeholder (WCAG 2.5.3)", () => {
+  assert.ok(en["dictionary.words.add"].startsWith(en["dictionary.words.placeholder"]));
+});
