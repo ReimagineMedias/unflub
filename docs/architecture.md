@@ -265,7 +265,7 @@ whole frame 60 s to arrive, including its length prefix and body.
 - **Undo teaches**: the engine sends `Learned`; the app adds the word to the personal words in
   settings, saves them, and sends the new settings back.
 - **Crashes**: the engine's panic hook writes `engine-crash.json` in the app data folder (the
-  panic location, frame addresses, loaded modules and thread name; never the message, and the
+  panic location, frame addresses, their modules and thread name; never the message, and the
   home folder cut out) and ends the process at once, without writing to stderr. The app turns it
   into the same opt-in crash report as its own (`crash.rs`) and restarts the engine. Release
   builds use `panic = "abort"`, so a panic in the corrector inside the hook ends the engine the

@@ -63,6 +63,12 @@ const MAX_JITTER: Duration = Duration::from_secs(90 * 60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 const MANAGED: &str = "Updates are managed by your organization.";
 const MISMATCH: &str = "The update file doesn't match the signed release list.";
+/// In the local data folder: why the installer didn't start, kept across the exit (#231).
+const FAILED_NOTICE: &str = "update-failed";
+/// The message kept in [`FAILED_NOTICE`] is cut to this many bytes.
+const FAILED_NOTICE_MESSAGE_MAX: usize = 1024;
+/// A [`FAILED_NOTICE`] longer than this is dropped unread.
+const FAILED_NOTICE_READ_MAX: usize = 4096;
 
 /// Mirrors `UpdateStatus` in `app/src/types.ts`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -146,13 +152,24 @@ pub struct Updates {
     cache_dir: PathBuf,
     /// The last version a check offered this run, so each counts once in the usage stats.
     offered: Mutex<Option<String>>,
+    /// Holds why the installer didn't start, for the next run's About page (#231).
+    failed_notice: PathBuf,
 }
 
 impl Updates {
     pub fn new(config_dir: PathBuf, local_data_dir: PathBuf, version: &str) -> Self {
+        let failed_notice = local_data_dir.join(FAILED_NOTICE);
+        let failure = take_failed_install(&failed_notice, version);
         let status = if take_install_notice(&local_data_dir, version) {
             UpdateStatus::Updated {
                 version: version.to_string(),
+            }
+        } else if let Some(message) = failure {
+            UpdateStatus::Error {
+                phase: UpdatePhase::Install,
+                message,
+                // A kept download makes it retryable again (`restore_download`).
+                retry: false,
             }
         } else {
             UpdateStatus::Idle
@@ -166,7 +183,23 @@ impl Updates {
             retry: Mutex::new(None),
             cache_dir: local_data_dir.join("updates"),
             offered: Mutex::new(None),
+            failed_notice,
         }
+    }
+
+    /// Keep why the installer didn't start for the next run, when this one is ending (#231).
+    pub fn remember_failed_install(&self, version: &str, message: &str) {
+        if let Some(dir) = self.failed_notice.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
+        let mut end = message.len().min(FAILED_NOTICE_MESSAGE_MAX);
+        while !message.is_char_boundary(end) {
+            end -= 1;
+        }
+        let _ = fs::write(
+            &self.failed_notice,
+            format!("{version}\n{}", &message[..end]),
+        );
     }
 
     /// True the first time this run that `version` is offered.
@@ -233,6 +266,25 @@ fn take_install_notice(local_data_dir: &std::path::Path, version: &str) -> bool 
         return false;
     };
     fs::remove_file(path).is_ok() && installed.trim() == version
+}
+
+/// Why the installer didn't start last run, written by [`Updates::remember_failed_install`].
+/// Read once, and only by the version that tried to update.
+/// The file is deleted before it is read, and one that is too long or not UTF-8 is dropped.
+fn take_failed_install(path: &std::path::Path, version: &str) -> Option<String> {
+    use std::io::Read;
+    let file = fs::File::open(path).ok()?;
+    fs::remove_file(path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(FAILED_NOTICE_READ_MAX as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() > FAILED_NOTICE_READ_MAX {
+        return None;
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    let (written_by, message) = text.split_once('\n')?;
+    (written_by == version).then(|| message.to_string())
 }
 
 fn now_secs() -> u64 {
@@ -314,16 +366,18 @@ fn updater(app: &AppHandle, version: &str) -> Result<Updater, String> {
         .headers(headers)
         .configure_client(|client| client.https_only(true).redirect(redirect_policy()))
         .timeout(REQUEST_TIMEOUT)
-        // Tauri calls this before trying to launch the installer. Leave the engine and
-        // windows running if the launch fails. Process exit closes the engine's Job Object.
-        .on_before_exit(move || {
-            let usage = exit_handle.state::<Usage>();
-            usage.update(UpdateStep::Installed);
-            usage.flush();
-            exit_handle.state::<crate::Stats>().flush();
-        })
+        .on_before_exit(before_installer(exit_handle))
         .build()
         .map_err(|e| e.to_string())
+}
+
+/// What the updater runs just before it launches the installer: Tauri then exits the process
+/// without the usual quit (#231). If the launch fails, `install` decides what happens next
+/// ([`crate::install_did_not_start`]).
+fn before_installer<A: crate::InstallExit + Send + Sync + 'static>(
+    app: A,
+) -> impl Fn() + Send + Sync + 'static {
+    move || crate::stop_for_install(&app)
 }
 
 /// Fetch the channel's manifest and apply its flags and message when they changed. Skipped
@@ -665,10 +719,22 @@ fn restore_download(app: &AppHandle) {
         updates.discard_download();
         return;
     };
-    let status = UpdateStatus::Ready {
-        version: found.update.version.clone(),
-        notes: found.notes.clone(),
-        critical: found.critical,
+    // The installer didn't start last run: keep saying so, now with a retry.
+    let status = match updates.status() {
+        UpdateStatus::Error {
+            phase: UpdatePhase::Install,
+            message,
+            ..
+        } => UpdateStatus::Error {
+            phase: UpdatePhase::Install,
+            message,
+            retry: true,
+        },
+        _ => UpdateStatus::Ready {
+            version: found.update.version.clone(),
+            notes: found.notes.clone(),
+            critical: found.critical,
+        },
     };
     *updates.downloaded.lock().unwrap() = Some(file);
     *updates.update.lock().unwrap() = Some(found);
@@ -730,6 +796,7 @@ pub async fn install(app: &AppHandle, restart: bool) -> Result<(), String> {
             },
         );
         updates.busy.store(false, Ordering::Release);
+        crate::install_did_not_start(app, restart, &message);
         return Err(message);
     }
     // The installer ran; don't offer the same file again.
@@ -787,6 +854,108 @@ mod tests {
         assert!(take_install_notice(&dir, "0.2.0"));
         assert!(!take_install_notice(&dir, "0.2.0"));
         fs::remove_dir(dir).unwrap();
+    }
+
+    /// #231: an installer that didn't start is shown once by the next run of the same version.
+    #[test]
+    fn a_failed_install_is_shown_once_by_the_next_run() {
+        let dir = std::env::temp_dir().join(format!("unflub-failed-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let updates = Updates::new(dir.clone(), dir.clone(), "0.1.0");
+        assert_eq!(updates.status(), UpdateStatus::Idle);
+        updates.remember_failed_install("0.1.0", "The installer couldn't start.");
+        let next = Updates::new(dir.clone(), dir.clone(), "0.1.0");
+        assert_eq!(
+            next.status(),
+            UpdateStatus::Error {
+                phase: UpdatePhase::Install,
+                message: "The installer couldn't start.".into(),
+                retry: false,
+            }
+        );
+        assert_eq!(
+            Updates::new(dir.clone(), dir.clone(), "0.1.0").status(),
+            UpdateStatus::Idle,
+            "shown once"
+        );
+        // Another version (the update went in after all) ignores it.
+        next.remember_failed_install("0.1.0", "x");
+        assert_eq!(
+            Updates::new(dir.clone(), dir.clone(), "0.2.0").status(),
+            UpdateStatus::Idle
+        );
+        assert!(!dir.join(FAILED_NOTICE).exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// #231: a long message is cut when written; an oversized, non-UTF-8 or malformed file
+    /// is deleted and dropped.
+    #[test]
+    fn a_bad_failed_install_file_is_dropped() {
+        let dir = std::env::temp_dir().join(format!("unflub-failed-bad-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FAILED_NOTICE);
+        let updates = Updates::new(dir.clone(), dir.clone(), "0.1.0");
+
+        updates.remember_failed_install("0.1.0", &"\u{e9}".repeat(3000));
+        let message = take_failed_install(&path, "0.1.0").unwrap();
+        assert!(
+            message.len() <= FAILED_NOTICE_MESSAGE_MAX,
+            "{}",
+            message.len()
+        );
+        assert!(message.len() > FAILED_NOTICE_MESSAGE_MAX - 4);
+        assert!(message.chars().all(|c| c == '\u{e9}'));
+
+        let mut oversized = b"0.1.0\n".to_vec();
+        oversized.resize(FAILED_NOTICE_READ_MAX + 1, b'x');
+        for (name, bytes) in [
+            ("oversized", oversized),
+            (
+                "non-UTF-8",
+                b"0.1.0\nThe installer \xff\xfe failed".to_vec(),
+            ),
+            ("no newline", b"0.1.0".to_vec()),
+        ] {
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(take_failed_install(&path, "0.1.0"), None, "{name}");
+            assert!(!path.exists(), "{name} is deleted");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// #231: the hook the updater runs before the installer stops unflub the install way
+    /// (count, stop the engine, clear the tray), and only when called.
+    #[test]
+    fn before_the_installer_unflub_stops_for_install() {
+        #[derive(Clone, Default)]
+        struct Steps(std::sync::Arc<Mutex<Vec<&'static str>>>);
+        impl crate::InstallExit for Steps {
+            fn count_install(&self) {
+                self.0.lock().unwrap().push("count");
+            }
+            fn stop_engine(&self) {
+                self.0.lock().unwrap().push("stop engine");
+            }
+            fn clean_up(&self) {
+                self.0.lock().unwrap().push("clean up");
+            }
+        }
+        let steps = Steps::default();
+        let hook = before_installer(steps.clone());
+        assert!(steps.0.lock().unwrap().is_empty());
+        hook();
+        assert_eq!(
+            *steps.0.lock().unwrap(),
+            ["count", "stop engine", "clean up"]
+        );
+        // And the updater is built with it.
+        let code = include_str!("updates.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap();
+        assert!(code.contains(".on_before_exit(before_installer(exit_handle))"));
     }
 
     #[test]

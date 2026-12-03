@@ -227,6 +227,12 @@ pub(crate) fn fits(text: &str, max: usize, allow: &[char]) -> bool {
         && !text.chars().any(|c| c.is_control() && !allow.contains(&c))
 }
 
+/// Keep the first of each entry, ignoring case, wherever the repeats are (#233).
+fn dedup_ignoring_case(list: &mut Vec<String>) {
+    let mut seen = HashSet::new();
+    list.retain(|item| seen.insert(item.to_lowercase()));
+}
+
 pub(crate) fn word_key(word: &str) -> String {
     word.trim().to_lowercase().replace('\u{2019}', "'")
 }
@@ -275,7 +281,7 @@ impl Settings {
         for app in &mut self.excluded_apps {
             *app = app.trim().to_lowercase();
         }
-        self.excluded_apps.dedup();
+        dedup_ignoring_case(&mut self.excluded_apps);
         // Word sources follow the dictionary. A CLI or file edit can remove a word
         // without updating its metadata, so prune it before checking the user fields.
         let words: HashSet<_> = self
@@ -368,7 +374,7 @@ impl Settings {
             *app = app.trim().to_lowercase();
         }
         self.excluded_apps.retain(|a| fits(a, MAX_APP_CHARS, &[]));
-        self.excluded_apps.dedup();
+        dedup_ignoring_case(&mut self.excluded_apps);
         self.excluded_apps.truncate(MAX_EXCLUDED_APPS);
         let mut words = HashSet::new();
         self.personal_words.retain(|w| {
@@ -1105,6 +1111,29 @@ mod tests {
         assert_eq!(s.confidence, 1.0);
         assert_eq!(s.pill_opacity, 0.3);
         assert_eq!(s.excluded_apps, vec!["code.exe"]);
+    }
+
+    /// #233: duplicates go even when they aren't next to each other, ignoring case, and the
+    /// first-seen order stays.
+    #[test]
+    fn excluded_apps_lose_every_duplicate() {
+        let settings = || Settings {
+            excluded_apps: vec![
+                "Code.exe".into(),
+                "notepad.exe".into(),
+                "CODE.EXE".into(),
+                "slack.exe".into(),
+                " notepad.exe ".into(),
+                "code.exe".into(),
+            ],
+            ..Settings::default()
+        };
+        let want = ["code.exe", "notepad.exe", "slack.exe"];
+        assert_eq!(settings().sanitised().excluded_apps, want);
+        let checked = settings()
+            .checked(&Settings::default(), installed())
+            .unwrap();
+        assert_eq!(checked.excluded_apps, want);
     }
 
     /// Review #85: an oversized personal word or list never stops the settings reaching the

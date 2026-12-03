@@ -15,8 +15,9 @@ pub const DL_BASE: &str = "https://dl.rmgn.net/unflub";
 
 /// What the app may open in the browser: an entry ending in `/` is a prefix, anything else must
 /// match exactly. Only our own GitHub owner, so a message link can't point at someone else's
-/// repository or release. Mirrors the `opener:allow-open-url` scope in
-/// `capabilities/default.json` and the API's `messageLinks` (rmgn-api `src/products/unflub.ts`).
+/// repository or release. Mirrors `isExternalUrl` in `app/src/links.ts` and the API's
+/// `messageLinks` (rmgn-api `src/products/unflub.ts`). The window has no opener permission of its
+/// own: it asks [`open_checked`] through the `open_external` command (#221).
 pub const OPENABLE: &[&str] = &[
     "https://github.com/ReimagineMedias/",
     SPONSOR_URL,
@@ -55,12 +56,49 @@ pub fn openable(url: &str) -> bool {
             url == *p
         }
     });
-    // No "/../" either: the browser would resolve it out of the allowed prefix.
+    // No "/../" or "\" either: the browser would resolve it out of the allowed prefix (#221).
+    let lower = url.to_ascii_lowercase();
     allowed
         && !url.contains(char::is_whitespace)
         && !url.contains("/..")
-        && !url.contains("%2e")
-        && !url.contains("%2E")
+        && !url.contains('\\')
+        && !lower.contains("%2e")
+        && !lower.contains("%5c")
+        && parsed_in_scope(url)
+}
+
+/// Open `url` with `open` only when [`openable`]. The window's links and the tray's come
+/// through here, so the opener plugin never sees an address this file didn't check (#221).
+pub fn open_checked(
+    url: &str,
+    open: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    if !openable(url) {
+        return Err("unflub only opens its own pages.".into());
+    }
+    open(url)
+}
+
+/// The URL as the browser parses it: unchanged by parsing, https on the default port, no user
+/// info, and on GitHub only under our owner (or the sponsors page).
+fn parsed_in_scope(url: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    if parsed.as_str() != url
+        || parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+    {
+        return false;
+    }
+    let owner = parsed.path_segments().and_then(|mut s| s.next());
+    match parsed.host_str() {
+        Some("github.com") => owner == Some("ReimagineMedias") || url == SPONSOR_URL,
+        Some("unflub.rmgn.net") => true,
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -77,6 +115,10 @@ mod tests {
         assert!(openable(SPONSOR_URL));
         assert!(openable(REPO_URL));
         assert!(openable("https://unflub.rmgn.net/privacy"));
+        assert!(openable(
+            "https://github.com/ReimagineMedias/unflub/releases/tag/v0.2.0-beta.1"
+        ));
+        assert!(openable("https://unflub.rmgn.net/privacy/?from=app#stats"));
         for bad in [
             "http://github.com/x",
             "https://github.com.evil.example/",
@@ -89,6 +131,18 @@ mod tests {
             "https://github.com/ReimagineMedias/../evil/x",
             "https://github.com/ReimagineMedias/%2e%2e/evil",
             "https://github.com/sponsors/ReimagineMediasX",
+            // A browser reads "\" as "/" (#221).
+            r"https://github.com/ReimagineMedias/x\..\..\evil/repo",
+            r"https://github.com/ReimagineMedias\..\evil/repo",
+            "https://github.com/ReimagineMedias/x%5c..%5c..%5cevil/repo",
+            "https://github.com/ReimagineMedias/x%5C..%5C..%5Cevil/repo",
+            // Changed by parsing, so not what the prefix check saw.
+            "https://github.com/ReimagineMedias/./x",
+            "https://github.com/ReimagineMedias/x\u{0}y",
+            "https://github.com/ReimagineMedias/x\u{1F600}",
+            "https://github.com:443/ReimagineMedias/unflub",
+            "https://unflub.rmgn.net:8443/",
+            "https://unflub.rmgn.net/a/./../../x",
         ] {
             assert!(!openable(bad), "{bad}");
         }
@@ -147,39 +201,79 @@ mod tests {
         }
     }
 
-    /// The capability scope allows exactly the prefixes above.
+    /// The window can't open addresses itself: the opener plugin's glob scope read `\` as `/`
+    /// on Windows, so `.../ReimagineMedias/x\..\..\evil` matched (#221). Links go through the
+    /// `open_external` command and [`open_checked`] instead.
     #[test]
-    fn capability_scope_matches() {
-        let cap: serde_json::Value =
-            serde_json::from_str(&read("capabilities/default.json")).unwrap();
-        let open = cap["permissions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|p| p["identifier"] == "opener:allow-open-url")
-            .expect("opener:allow-open-url permission");
-        let urls: Vec<&str> = open["allow"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|a| a["url"].as_str().unwrap())
-            .collect();
-        // Prefixes get a trailing wildcard; exact entries stay exact.
-        let want: Vec<String> = OPENABLE
-            .iter()
-            .map(|p| {
-                if p.ends_with('/') {
-                    format!("{p}*")
-                } else {
-                    (*p).to_string()
-                }
-            })
-            .collect();
-        assert_eq!(urls, want);
+    fn the_window_has_no_opener_permission() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let mut checked = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let cap: serde_json::Value =
+                serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            for p in cap["permissions"].as_array().unwrap() {
+                let id = p.as_str().or_else(|| p["identifier"].as_str()).unwrap();
+                assert!(!id.starts_with("opener:"), "{} has {id}", path.display());
+            }
+            checked += 1;
+        }
+        assert!(checked > 0, "found the capability files");
+        let lib = read("src/lib.rs");
+        assert!(lib.contains("fn open_external("), "open_external command");
+        assert!(lib.contains("            open_external,"), "registered");
     }
 
-    /// External links in the window go through `ExternalLink` (the opener plugin). A raw
-    /// `<a href>` or `target="_blank"` does nothing in the Tauri web view.
+    /// The command opens only what [`openable`] accepts, and exactly that address.
+    #[test]
+    fn open_checked_refuses_what_the_glob_let_through() {
+        for bad in [
+            r"https://github.com/ReimagineMedias/x\..\..\evil/repo",
+            r"https:\\github.com\ReimagineMedias\..\evil",
+            "https://github.com/ReimagineMedias/x%5c..%5c..%5cevil/repo",
+            "https://github.com/ReimagineMedias/x%5C..%5Cevil/repo",
+            "https://github.com/ReimagineMedias%5c..%5cevil/repo",
+            "https://evil.example/ReimagineMedias/unflub",
+            "https://gist.github.com/ReimagineMedias/x",
+        ] {
+            let mut opened = None;
+            let result = open_checked(bad, |u| {
+                opened = Some(u.to_string());
+                Ok(())
+            });
+            assert!(result.is_err(), "{bad}");
+            assert_eq!(opened, None, "{bad}");
+        }
+        for ok in [
+            SPONSOR_URL,
+            REPO_URL,
+            "https://github.com/ReimagineMedias/unflub/releases/tag/v0.2.0-beta.1",
+            "https://unflub.rmgn.net/",
+            "https://unflub.rmgn.net/download/",
+            "https://unflub.rmgn.net/terms/",
+            "https://unflub.rmgn.net/privacy/",
+        ] {
+            let mut opened = None;
+            let result = open_checked(ok, |u| {
+                opened = Some(u.to_string());
+                Ok(())
+            });
+            assert_eq!(result, Ok(()), "{ok}");
+            assert_eq!(opened.as_deref(), Some(ok));
+        }
+        assert_eq!(
+            open_checked(REPO_URL, |_| Err("no browser".into())),
+            Err("no browser".into())
+        );
+    }
+
+    /// External links in the window go through `ExternalLink` (the `open_external` command). A
+    /// raw `<a href>` or `target="_blank"` does nothing in the Tauri web view, and the window may
+    /// not call the opener plugin directly (#221).
     #[test]
     fn window_has_no_raw_external_links() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src");
@@ -198,7 +292,13 @@ mod tests {
                 }
                 let text = std::fs::read_to_string(&path).unwrap();
                 checked += 1;
-                for bad in ["<a ", "<a\n", "target=\"_blank\"", "window.open("] {
+                for bad in [
+                    "<a ",
+                    "<a\n",
+                    "target=\"_blank\"",
+                    "window.open(",
+                    "@tauri-apps/plugin-opener",
+                ] {
                     assert!(
                         !text.contains(bad),
                         "{} uses {bad:?}; use <ExternalLink> from components.tsx",

@@ -78,6 +78,8 @@ struct AppState {
     /// anything: the tray tooltip says so for the rest of the session (#132).
     elevated_seen: std::sync::atomic::AtomicBool,
     stopping: std::sync::atomic::AtomicBool,
+    /// The updater stopped the engine and cleared the tray to start the installer.
+    stopped_for_install: std::sync::atomic::AtomicBool,
 }
 
 /// See [`AppState::interference`]. Each start is also counted in the anonymous usage stats as
@@ -895,6 +897,134 @@ fn stop_on_exit(app: &AppHandle) {
     stop_engine(app);
 }
 
+/// The updater's last steps before it starts the installer and ends the process (#231).
+trait InstallExit {
+    /// Count the install in the usage stats.
+    fn count_install(&self);
+    /// Stop the engine the usual way, saving today's stats and usage.
+    fn stop_engine(&self);
+    /// Remove the tray icon and hide the windows.
+    fn clean_up(&self);
+}
+
+/// Count the install before the counts are saved, and stop the engine before the installer
+/// replaces `unflub-engine.exe`: it sends a held Backspace on and unhooks, as on quit. Then
+/// clear the tray, which would otherwise stay until the pointer passes over it.
+fn before_install_exit(app: &impl InstallExit) {
+    app.count_install();
+    app.stop_engine();
+    app.clean_up();
+}
+
+impl InstallExit for AppHandle {
+    fn count_install(&self) {
+        self.state::<Usage>().update(usage::UpdateStep::Installed);
+    }
+
+    fn stop_engine(&self) {
+        if let Some(state) = self.try_state::<AppState>() {
+            state
+                .stopped_for_install
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        stop_on_exit(self);
+    }
+
+    fn clean_up(&self) {
+        // The tray and windows belong to the main thread; the install runs on another one.
+        let (done, wait) = std::sync::mpsc::channel();
+        let app = self.clone();
+        let posted = self.run_on_main_thread(move || {
+            app.cleanup_before_exit();
+            let _ = done.send(());
+        });
+        if posted.is_ok() {
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
+        }
+    }
+}
+
+/// Called by the updater just before it starts the installer and the process ends.
+pub(crate) fn stop_for_install(app: &impl InstallExit) {
+    before_install_exit(app);
+}
+
+/// What unflub does when the installer didn't start (#231).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AfterFailedInstall {
+    /// Nothing was stopped yet: keep running and show the error now.
+    Stay,
+    /// "Restart now": the engine and tray are gone, so start again and show the error then.
+    Restart,
+    /// "Quit and update": the user asked to quit, so end and show the error at the next start.
+    Exit,
+}
+
+/// The steps after a failed installer launch, so the choice can be tested without an app.
+trait FailedInstall {
+    /// True once if [`stop_for_install`] ran for this attempt.
+    fn take_stopped_for_install(&self) -> bool;
+    /// Keep the error for the next start; this process is ending.
+    fn remember_error(&self, message: &str);
+    fn restart(&self);
+    fn exit(&self);
+}
+
+fn after_failed_install(
+    app: &impl FailedInstall,
+    restart: bool,
+    message: &str,
+) -> AfterFailedInstall {
+    if !app.take_stopped_for_install() {
+        return AfterFailedInstall::Stay;
+    }
+    app.remember_error(message);
+    if restart {
+        app.restart();
+        AfterFailedInstall::Restart
+    } else {
+        app.exit();
+        AfterFailedInstall::Exit
+    }
+}
+
+impl FailedInstall for AppHandle {
+    fn take_stopped_for_install(&self) -> bool {
+        self.try_state::<AppState>().is_some_and(|state| {
+            state
+                .stopped_for_install
+                .swap(false, std::sync::atomic::Ordering::Relaxed)
+        })
+    }
+
+    fn remember_error(&self, message: &str) {
+        let version = self.package_info().version.to_string();
+        self.state::<Updates>()
+            .remember_failed_install(&version, message);
+    }
+
+    fn restart(&self) {
+        self.request_restart();
+    }
+
+    fn exit(&self) {
+        self.exit(0);
+    }
+}
+
+/// The installer didn't start. Once [`stop_for_install`] ran, the engine and tray are gone:
+/// start again for "Restart now", end for "Quit and update", and show the error at the next
+/// start either way. Before that, unflub just keeps running.
+pub(crate) fn install_did_not_start(app: &AppHandle, restart: bool, message: &str) {
+    after_failed_install(app, restart, message);
+}
+
+/// True once unflub is quitting, restarting or handing over to the installer.
+fn exiting(app: &AppHandle) -> bool {
+    app.try_state::<AppState>()
+        .is_some_and(|state| state.stopping.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 fn sync_autostart(app: &AppHandle, on: bool) {
     // A dev build must never register itself to run at login, and neither must a copy outside
     // an installed location (a release build in a checkout, a portable copy).
@@ -1060,13 +1190,19 @@ fn open_settings(app: &AppHandle, page: Option<&str>) {
     }
 }
 
-fn open_url(app: &AppHandle, url: &str) {
-    if !links::openable(url) {
-        return;
-    }
-    if let Err(e) = app.opener().open_url(url, None::<&str>) {
-        eprintln!("open {url}: {e}");
-    }
+/// Open one of our sites in the browser, after [`links::openable`] accepts it.
+fn open_url(app: &AppHandle, url: &str) -> Result<(), String> {
+    links::open_checked(url, |url| {
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// The window's only way to open a link: it has no opener permission of its own (#221).
+#[tauri::command]
+fn open_external(app: AppHandle, url: String) -> Result<(), String> {
+    open_url(&app, &url)
 }
 
 /// The tray menu for the current state: an update or crash report waiting adds one item.
@@ -1173,6 +1309,12 @@ fn quit(app: &AppHandle) {
     app.exit(0);
 }
 
+fn tray_open(app: &AppHandle, url: &str) {
+    if let Err(e) = open_url(app, url) {
+        eprintln!("open {url}: {e}");
+    }
+}
+
 fn tray_install(app: &AppHandle, restart: bool) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -1182,7 +1324,10 @@ fn tray_install(app: &AppHandle, restart: bool) {
             Ok(()) => {}
             Err(e) => {
                 eprintln!("update: {e}");
-                open_settings(&app, Some("about"));
+                // An ending process would lose the window; the next start shows the error.
+                if !exiting(&app) {
+                    open_settings(&app, Some("about"));
+                }
             }
         }
     });
@@ -1210,8 +1355,8 @@ fn build_tray(app: &AppHandle, enabled: bool) -> tauri::Result<()> {
             },
             "crash" | "message" => open_settings(app, Some("about")),
             "tour" => open_settings(app, Some("tour")),
-            "support" => open_url(app, links::SPONSOR_URL),
-            "star" => open_url(app, links::REPO_URL),
+            "support" => tray_open(app, links::SPONSOR_URL),
+            "star" => tray_open(app, links::REPO_URL),
             "quit-update" => tray_install(app, false),
             "quit" => quit(app),
             _ => {}
@@ -1346,6 +1491,7 @@ pub fn run() {
                 hook_unavailable: Default::default(),
                 elevated_seen: Default::default(),
                 stopping: Default::default(),
+                stopped_for_install: Default::default(),
             });
             let handle = app.handle();
             let learner = handle.clone();
@@ -1399,9 +1545,14 @@ pub fn run() {
                     }
                 });
             }
+            // Just updated, or the installer didn't start last run (#231).
             let updated = matches!(
                 handle.state::<Updates>().status(),
                 UpdateStatus::Updated { .. }
+                    | UpdateStatus::Error {
+                        phase: updates::UpdatePhase::Install,
+                        ..
+                    }
             );
             updates::spawn_background(handle.clone());
             usage::spawn(handle.clone());
@@ -1436,6 +1587,7 @@ pub fn run() {
             answer_crash_report,
             remote_message,
             dismiss_message,
+            open_external,
             input_interference,
             usage_event
         ])
@@ -1455,6 +1607,76 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #231: the install is counted before the engine stop saves the counts, and the engine
+    /// stops (sending a held Backspace on) before the tray goes.
+    #[test]
+    fn an_update_install_counts_then_stops_the_engine_then_clears_the_tray() {
+        #[derive(Default)]
+        struct Steps(std::cell::RefCell<Vec<&'static str>>);
+        impl InstallExit for Steps {
+            fn count_install(&self) {
+                self.0.borrow_mut().push("count");
+            }
+            fn stop_engine(&self) {
+                self.0.borrow_mut().push("stop engine");
+            }
+            fn clean_up(&self) {
+                self.0.borrow_mut().push("clean up");
+            }
+        }
+        let steps = Steps::default();
+        before_install_exit(&steps);
+        assert_eq!(*steps.0.borrow(), ["count", "stop engine", "clean up"]);
+    }
+
+    /// #231: a failed installer launch restarts only for "Restart now", ends for "Quit and
+    /// update", keeps the error for the next start in both, and does nothing before the stop.
+    #[test]
+    fn a_failed_install_restarts_only_when_asked_to() {
+        #[derive(Default)]
+        struct Fake {
+            stopped: std::cell::Cell<bool>,
+            steps: std::cell::RefCell<Vec<String>>,
+        }
+        impl FailedInstall for Fake {
+            fn take_stopped_for_install(&self) -> bool {
+                self.stopped.replace(false)
+            }
+            fn remember_error(&self, message: &str) {
+                self.steps.borrow_mut().push(format!("remember {message}"));
+            }
+            fn restart(&self) {
+                self.steps.borrow_mut().push("restart".into());
+            }
+            fn exit(&self) {
+                self.steps.borrow_mut().push("exit".into());
+            }
+        }
+        for (restart, want, last) in [
+            (true, AfterFailedInstall::Restart, "restart"),
+            (false, AfterFailedInstall::Exit, "exit"),
+        ] {
+            let app = Fake::default();
+            app.stopped.set(true);
+            assert_eq!(after_failed_install(&app, restart, "no setup"), want);
+            assert_eq!(*app.steps.borrow(), ["remember no setup", last]);
+            // A second failure in the same run has nothing stopped to recover.
+            assert_eq!(
+                after_failed_install(&app, restart, "again"),
+                AfterFailedInstall::Stay
+            );
+            assert_eq!(app.steps.borrow().len(), 2);
+        }
+        for restart in [true, false] {
+            let app = Fake::default();
+            assert_eq!(
+                after_failed_install(&app, restart, "bad file"),
+                AfterFailedInstall::Stay
+            );
+            assert!(app.steps.borrow().is_empty());
+        }
+    }
 
     #[test]
     fn a_window_patch_keeps_word_sources_clean_for_the_checked_save() {
