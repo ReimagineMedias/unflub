@@ -309,6 +309,22 @@ test("the pinned story scenes fit a phone screen", () => {
   assert.match(typer, /closest\("\.win"\)/, "placePill clamps to the window");
 });
 
+test("close-up on a phone: the fixed word grows to its right, never back over \"late,\"", () => {
+  const css = pages
+    .get("/")
+    .querySelectorAll("style")
+    .map((s) => s.textContent)
+    .join("\n");
+  // Growing from its right edge, "the" covered "late," at 390x844. It grows from its left edge, and less far than
+  // on a wide screen, so its right edge stays on screen.
+  const word = css.match(/@media \(width<=760px\)\{\.word[^{]*\{([^}]*)\}/);
+  assert.ok(word, "phone rule for the close-up word");
+  assert.match(word[1], /transform-origin:0 70%/, "the word grows from its left edge");
+  const zoom = Number(word[1].match(/--zoom:([\d.]+)/)?.[1]);
+  assert.ok(zoom > 1 && zoom <= 1.6, `phone zoom ${zoom} is at most 1.6`);
+  assert.match(css, /translateY\(\.5em\) scale\(var\(--zoom,1\.8\)\)/, "the zoom feeds the up-close scale");
+});
+
 test("download layout: the Windows card keeps its button and the check never covers its status", () => {
   // Mac and Linux visitors may want unflub for another PC: the Windows card's button is never relabelled.
   const card = pages.get("/download/").querySelector("[data-dl-keep]");
