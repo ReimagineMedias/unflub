@@ -7,6 +7,7 @@ import {
   onSettingsFileError, reportUsage, resetSettings, setSettings, settingsFileError, systemLook, updateStatus,
 } from "./api";
 import { AppIcon, ChipList, ExternalLink, Logo, NavIcon, PowerSwitch, Row, Segmented, Slider, Switch } from "./components";
+import { focusTitleAfter } from "./keyboard";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { t, type StringKey } from "./i18n";
 import { LINKS, isExternalUrl } from "./links";
@@ -246,15 +247,18 @@ export default function App() {
     return () => offs.forEach((off) => void off.then((f) => f()));
   }, [show, fromApp]);
 
-  // A page change replaces the content under the focused nav button: move focus to the new page's title.
-  const shownPage = useRef(page);
+  // A page change, or closing the tour, replaces the content under the focused control: move focus to
+  // the new page's title.
+  const view = !settings ? null : !settings.onboarded || touring ? "tour" : page;
+  const shownView = useRef(view);
   useEffect(() => {
-    if (shownPage.current === page) return;
-    shownPage.current = page;
+    const from = shownView.current;
+    shownView.current = view;
+    if (!focusTitleAfter(from, view)) return;
     const h1 = document.querySelector<HTMLElement>("main h1");
     h1?.setAttribute("tabindex", "-1");
     h1?.focus();
-  }, [page]);
+  }, [view]);
 
   const mode = useResolvedMode(settings?.appearance);
   const theme = settings?.theme;
