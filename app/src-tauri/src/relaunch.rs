@@ -39,6 +39,7 @@ pub const TEST_PANIC_ARG: &str = "--test-panic";
 pub const TEST_PANIC_ENV: &str = "UNFLUB_TEST_PANIC";
 pub const TEST_PANIC_TAG: &str = "test_panic";
 /// How long a relaunched copy waits for the crashed one to exit.
+#[cfg(windows)]
 pub const WAIT_FOR_EXIT: Duration = Duration::from_secs(5);
 
 /// Relaunches allowed within [`WINDOW_SECS`].
@@ -46,12 +47,17 @@ pub const LIMIT: usize = 3;
 pub const WINDOW_SECS: u64 = 60 * 60;
 const RECORD: &str = "relaunches.json";
 
-// Process creation flags (`windows::Win32::System::Threading`).
+// Process creation flags (`windows::Win32::System::Threading`). Only `spawn` on Windows uses
+// them; the tests check them everywhere.
+#[cfg_attr(not(windows), allow(dead_code))]
 const DETACHED_PROCESS: u32 = 0x0000_0008;
+#[cfg_attr(not(windows), allow(dead_code))]
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+#[cfg_attr(not(windows), allow(dead_code))]
 const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 /// Tried in order. Leaving the dying process's Job Object fails when that job forbids it; then
 /// the new copy lives as long as that job does, which is still better than not at all.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub const CREATION_FLAGS: [u32; 2] = [
     DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB,
     DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
