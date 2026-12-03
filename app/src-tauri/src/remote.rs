@@ -42,6 +42,8 @@ pub struct RemoteFlags {
     /// Ask UI Automation for the caret in browser and XAML fields (the pill's only cost to
     /// other apps).
     pub uia_caret: bool,
+    /// Let screen readers announce fixes (the user's "Tell screen readers" setting still applies).
+    pub announce_enabled: bool,
     /// Accept usage stats. Off pauses sending: each finished day is dropped unsent.
     pub stats_enabled: bool,
     /// Fewest hours between two update checks, 1 to 168.
@@ -53,6 +55,7 @@ impl Default for RemoteFlags {
         Self {
             pill_enabled: true,
             uia_caret: true,
+            announce_enabled: true,
             stats_enabled: true,
             min_check_interval_h: 1,
         }
@@ -72,6 +75,7 @@ impl RemoteFlags {
         Self {
             pill_enabled: flag_bool("pill_enabled", d.pill_enabled),
             uia_caret: flag_bool("uia_caret", d.uia_caret),
+            announce_enabled: flag_bool("announce_enabled", d.announce_enabled),
             stats_enabled: flag_bool("stats_enabled", d.stats_enabled),
             min_check_interval_h: flags
                 .get("min_check_interval_h")
@@ -689,11 +693,12 @@ mod tests {
                 for stats in bools {
                     for h in hours {
                         let f = flags(&format!(
-                            r#"{{ "pill_enabled": {pill}, "uia_caret": {uia},
+                            r#"{{ "pill_enabled": {pill}, "uia_caret": {uia}, "announce_enabled": {uia},
                                  "stats_enabled": {stats}, "min_check_interval_h": {h} }}"#
                         ));
                         assert!(!f.pill_enabled || d.pill_enabled);
                         assert!(!f.uia_caret || d.uia_caret);
+                        assert!(!f.announce_enabled || d.announce_enabled);
                         assert!(!f.stats_enabled || d.stats_enabled);
                         assert!(f.min_check_interval_h >= d.min_check_interval_h);
                         // Consumers: the user's off stays off whatever the flags say.

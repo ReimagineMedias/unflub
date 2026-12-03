@@ -456,7 +456,7 @@ impl State {
         if !announce::should_announce(s.announce, announce::screen_reader_running(), private) {
             return;
         }
-        let text = announce::message(correction, s.core.undo_mode);
+        let text = announce::message(correction);
         if self.announcer.is_none() {
             self.announcer = Announcer::spawn().ok();
         }

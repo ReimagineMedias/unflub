@@ -2,8 +2,9 @@
 //!
 //! A fix, an "Undo?" prompt (a first Backspace held) and an undo each raise a UI Automation
 //! notification (`UiaRaiseNotificationEvent`, Windows 10 1709 and later), which Narrator, NVDA
-//! and JAWS speak. The text names only the word pair the user just typed and its fix, plus how
-//! to undo it.
+//! and JAWS speak. The text names only the word pair the user just typed and its fix. A fix
+//! leaves out the undo key: reading it takes longer than the undo window, so following it
+//! would delete text instead. The "Undo?" prompt after a first Backspace names the second.
 //!
 //! The notification is raised on the host provider of the focused window
 //! (`UiaHostProviderFromHwnd`), so screen readers see it come from the app being typed in. NVDA
@@ -25,21 +26,12 @@
 //!
 //! The pure parts (message text, gating) build and are tested on every OS.
 
-use unflub_core::UndoMode;
-
 use crate::overlay::{Correction, CorrectionKind};
 
-/// What a screen reader says for a correction, following the undo setting.
-pub fn message(c: &Correction, undo: UndoMode) -> String {
+/// What a screen reader says for a correction.
+pub fn message(c: &Correction) -> String {
     match c.kind {
-        CorrectionKind::Fixed => {
-            let fixed = format!("Fixed {} to {}.", c.original, c.corrected);
-            match (c.undoable, undo) {
-                (true, UndoMode::Twice) => format!("{fixed} Backspace twice to undo."),
-                (true, UndoMode::Once) => format!("{fixed} Backspace to undo."),
-                _ => fixed,
-            }
-        }
+        CorrectionKind::Fixed => format!("Fixed {} to {}.", c.original, c.corrected),
         CorrectionKind::UndoPending => "Undo? Backspace again to undo.".into(),
         CorrectionKind::Undone => format!("Undone. Back to {}.", c.original),
     }
@@ -57,7 +49,6 @@ pub use win::{screen_reader_running, Announcer, AnnouncerHandle};
 #[cfg(windows)]
 mod win {
     use std::sync::mpsc::{self, Receiver, Sender};
-    use std::thread::JoinHandle;
 
     use windows::core::BSTR;
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
@@ -97,39 +88,25 @@ mod win {
     impl Announcer {
         pub fn spawn() -> std::io::Result<AnnouncerHandle> {
             let (tx, rx) = mpsc::channel();
-            let thread = std::thread::Builder::new()
+            // Detached: dropping the handle never waits on a screen reader.
+            std::thread::Builder::new()
                 .name(THREAD_NAME.into())
                 .spawn(move || run(rx))?;
-            Ok(AnnouncerHandle {
-                texts: Some(tx),
-                thread: Some(thread),
-            })
+            Ok(AnnouncerHandle { texts: tx })
         }
     }
 
     /// Talks to the announcer thread. [`AnnouncerHandle::say`] returns immediately. Dropping it
-    /// ends the thread after any announcement in progress.
+    /// ends the thread after any announcement in progress, without waiting for it.
     pub struct AnnouncerHandle {
-        texts: Option<Sender<String>>,
-        thread: Option<JoinHandle<()>>,
+        texts: Sender<String>,
     }
 
     impl AnnouncerHandle {
         /// Announce `text`, gated already ([`super::should_announce`]). Replaces one still
         /// waiting.
         pub fn say(&self, text: String) {
-            if let Some(tx) = &self.texts {
-                let _ = tx.send(text);
-            }
-        }
-    }
-
-    impl Drop for AnnouncerHandle {
-        fn drop(&mut self) {
-            self.texts.take();
-            if let Some(thread) = self.thread.take() {
-                let _ = thread.join();
-            }
+            let _ = self.texts.send(text);
         }
     }
 
@@ -195,25 +172,12 @@ mod tests {
         }
     }
 
+    /// No undo key: it would be read out after the undo window closed.
     #[test]
-    fn a_fix_names_the_pair_and_the_undo_key() {
-        let c = Correction::fixed(&fix("the ", "teh", "the"));
-        assert_eq!(
-            message(&c, UndoMode::Twice),
-            "Fixed teh to the. Backspace twice to undo."
-        );
-        assert_eq!(
-            message(&c, UndoMode::Once),
-            "Fixed teh to the. Backspace to undo."
-        );
-        assert_eq!(message(&c, UndoMode::Off), "Fixed teh to the.");
-    }
-
-    #[test]
-    fn no_undo_hint_after_enter_or_tab() {
-        for insert in ["the\n", "the\t"] {
+    fn a_fix_names_only_the_pair() {
+        for insert in ["the ", "the\n", "the\t"] {
             let c = Correction::fixed(&fix(insert, "teh", "the"));
-            assert_eq!(message(&c, UndoMode::Twice), "Fixed teh to the.");
+            assert_eq!(message(&c), "Fixed teh to the.");
         }
     }
 
@@ -221,26 +185,21 @@ mod tests {
     fn undo_prompt_and_undone() {
         let r = fix("the ", "teh", "the");
         assert_eq!(
-            message(&Correction::undo_pending(&r), UndoMode::Twice),
+            message(&Correction::undo_pending(&r)),
             "Undo? Backspace again to undo."
         );
         let undone = Correction::undone(&fix("teh ", "teh", "the"));
-        assert_eq!(message(&undone, UndoMode::Twice), "Undone. Back to teh.");
-        assert_eq!(message(&undone, UndoMode::Once), "Undone. Back to teh.");
+        assert_eq!(message(&undone), "Undone. Back to teh.");
     }
 
     /// Only the word pair is read: never the boundary or anything typed around it.
     #[test]
     fn says_nothing_but_the_pair() {
         let c = Correction::fixed(&fix("I'm, ", "im", "I'm"));
-        let text = message(&c, UndoMode::Twice);
-        assert_eq!(text, "Fixed im to I'm. Backspace twice to undo.");
+        let text = message(&c);
+        assert_eq!(text, "Fixed im to I'm.");
         assert!(!text.contains(','));
-        assert!(!message(
-            &Correction::undo_pending(&fix("the ", "teh", "the")),
-            UndoMode::Twice
-        )
-        .contains("teh"));
+        assert!(!message(&Correction::undo_pending(&fix("the ", "teh", "the"))).contains("teh"));
     }
 
     /// No em or en dashes in anything read out.
@@ -252,10 +211,8 @@ mod tests {
             Correction::undo_pending(&r),
             Correction::undone(&r),
         ] {
-            for mode in [UndoMode::Twice, UndoMode::Once, UndoMode::Off] {
-                let text = message(&c, mode);
-                assert!(!text.contains(['\u{2014}', '\u{2013}']), "{text}");
-            }
+            let text = message(&c);
+            assert!(!text.contains(['\u{2014}', '\u{2013}']), "{text}");
         }
     }
 

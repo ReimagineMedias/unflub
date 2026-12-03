@@ -153,7 +153,8 @@ impl Launch {
 }
 
 /// What the engine runs with: the user's settings with the remote flags applied, and the undo
-/// counts so far. Remote flags only ever switch the pill or its UI Automation lookup off.
+/// counts so far. Remote flags only ever switch the pill, its UI Automation lookup or screen
+/// reader announcements off.
 pub fn engine_settings(
     s: &Settings,
     flags: &RemoteFlags,
@@ -191,7 +192,7 @@ pub fn engine_settings(
             },
             uia_caret: flags.uia_caret,
         },
-        announce: s.announce_fixes,
+        announce: s.announce_fixes && flags.announce_enabled,
     }
 }
 
@@ -1080,8 +1081,8 @@ mod tests {
         }
     }
 
-    /// Announcements are on by default and follow the setting, whatever the pill or the
-    /// remote flags say (they are how screen reader users learn of a fix).
+    /// Announcements are on by default and follow the setting, whatever the pill says (they are
+    /// how screen reader users learn of a fix). Only their own remote flag turns them off.
     #[test]
     fn announcements_follow_the_setting_not_the_pill() {
         assert!(
@@ -1101,6 +1102,11 @@ mod tests {
             ..Settings::default()
         };
         assert!(engine_settings(&quiet_pill, &no_pill, Vec::new()).announce);
+        let killed = RemoteFlags {
+            announce_enabled: false,
+            ..RemoteFlags::default()
+        };
+        assert!(!engine_settings(&Settings::default(), &killed, Vec::new()).announce);
         let missing: Settings = serde_json::from_str("{}").unwrap();
         assert!(missing.announce_fixes, "older settings files turn it on");
     }
