@@ -101,12 +101,16 @@ COM multithreaded apartment:
   in the foreground window's layout without changing the kernel's dead-key state, so accents
   keep working in the user's app. We can't see what a dead key composes with, so the key after
   a dead key resets the word instead of guessing.
-- **Injection.** One `SendInput` per action, on the injector thread: for a fix, the boundary
-  key first (it replaces a suggestion that inline autocomplete selected after the word, as in
-  Excel or the address bar), then backspaces over the word and that boundary, then the text;
-  after Enter or Tab, which would send or commit, just the backspaces and the text. Text goes
-  as Unicode packets (`\n` and `\t` as real Enter and Tab), tagged with a batch number so our
-  hook can tell when the whole batch has landed. Until then the user's keys (downs and ups,
+- **Injection.** One `SendInput` per action, on the injector thread: for a fix, the word's
+  last letter again first (it replaces a suggestion that inline autocomplete selected after the
+  word, as in Excel or the address bar), then backspaces over the word and that letter, then
+  the fixed word and the boundary. A letter, not the boundary: a space or punctuation would
+  let Word, Outlook or Google Docs autocorrect the word before our backspaces reach it, and
+  Enter or Tab would send or commit. An undo types the plain order: backspaces, then the
+  text. Each
+  character goes as its key on the focused app's layout where it has one, the rest as Unicode
+  packets (`\n` and `\t` as real Enter and Tab). Every event is tagged with a batch number
+  so our hook can tell when the whole batch has landed. Until then the user's keys (downs and ups,
   modifiers too) are held in a queue of up to 64 events, then replayed with a replay tag and
   handled as normal keys. A full queue or a failed send replays what is held; a send that
   typed nothing gives the triggering key back. If our own events haven't all come back after

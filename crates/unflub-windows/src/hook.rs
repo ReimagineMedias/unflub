@@ -1610,20 +1610,18 @@ impl State {
         if let Some(reason) = injection_veto(key, mods, repeat, self.dry_run) {
             return self.skip(replacement, reason);
         }
-        let strokes = if undo {
-            inject::plan(replacement.delete, &replacement.insert)
-        } else {
-            inject::plan_correction(
-                replacement.delete,
-                &replacement.insert,
-                replacement.original.chars().last(),
-            )
-        };
         // Real keys of the focused app's layout where it has them (#33).
         // Caps Lock as Windows has it: `mods` is empty for keys another program injected.
         // SAFETY: trivial query. Toggle state (low bit) of Caps Lock.
         let caps_lock = unsafe { GetKeyState(i32::from(VK_CAPITAL.0)) } & 1 != 0;
         let keys = inject::TargetLayout::new(foreground_layout(), caps_lock);
+        let strokes = if undo {
+            inject::plan(replacement.delete, &replacement.insert)
+        } else {
+            // A letter whose key the app has seen go down and not up would arrive as a repeat.
+            let first = inject::first_letter(&replacement.original, &keys, already_down);
+            inject::plan_correction(replacement.delete, &replacement.insert, first)
+        };
         let shift = held_shift();
         let strokes = inject::with_keys(strokes, &keys, shift);
         if let Some(reason) = inject::packet_veto(self.focus.app.as_deref(), &strokes, &keys) {
