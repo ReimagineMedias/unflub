@@ -1,0 +1,22 @@
+New:
+- Pause unflub from the tray for 15 minutes, an hour or until restart, or with a shortcut you choose.
+- Turn unflub off for one app from the tray.
+- Search Your words, see where each word came from, and import or export your words and shortcuts.
+- See what a usage or crash report contains before it is sent.
+
+Fixes:
+- Fewer wrong fixes, and American and British spellings stay as you wrote them.
+- whats, thats, heres, alot and joined words like atleast and thankyou are fixed.
+- Email addresses, file names, hashtags, code and names are left alone.
+- Shortcuts with digits, symbols or capitals expand.
+- Words with accents or quotes on international keyboard layouts are checked.
+- Fixes in the Windows 11 Notepad type the word, not spaces, and no longer clash with autocorrect in Word or Outlook.
+- Password fields stay uncorrected after you show the password.
+- Remote desktop windows and input methods such as Vietnamese Telex are left alone.
+- The first word after Enter, Tab or a click is fixed again.
+- Pressing Backspace twice to undo a fix is more reliable.
+- unflub starts again by itself after a crash.
+- Your settings survive a damaged file or closing the window mid-change.
+- Updates install more reliably, and an MSI install no longer adds a second copy.
+- The settings window works better with screen readers and the keyboard, and in dark themes and small windows.
+- The tour's practice box takes accents, voice typing and the touch keyboard.
