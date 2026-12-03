@@ -16,10 +16,11 @@
 //!   background, verifies it against the public key in `tauri.conf.json` and the SHA-256 and
 //!   size in the signed manifest, and keeps it on disk (`%LOCALAPPDATA%\ca.rmgn.unflub\updates`),
 //!   not in memory. Off: the user is only told.
-//! - **Install.** "Restart now" (About page, tray) or quitting from the tray runs the installer.
-//!   Nothing restarts on its own and nothing interrupts typing. A downloaded update survives a
-//!   restart of unflub only while the last verified manifest still offers it; once it stops
-//!   (paused, blocked, or this copy moved past it) it is deleted.
+//! - **Install.** For a downloaded update, "Restart now" (About page), "Restart to update" (tray) or
+//!   quitting from the tray runs the installer; for one that isn't downloaded, About's "Download and
+//!   restart" downloads it first. Nothing restarts on its own and nothing interrupts typing. A
+//!   downloaded update survives a restart of unflub only while the last verified manifest still
+//!   offers it; once it stops (paused, blocked, or this copy moved past it) it is deleted.
 //!
 //! Nothing here shows a dialog: the settings UI reads [`UpdateStatus`] through `update_status`
 //! and the [`STATUS_EVENT`] event, and the tray menu follows the same status.
@@ -75,8 +76,8 @@ pub enum UpdateStatus {
     Updated {
         version: String,
     },
-    /// A newer version that isn't downloaded (automatic updates are off). "Restart now"
-    /// downloads and installs it.
+    /// A newer version that isn't downloaded (automatic updates are off). "Download and restart"
+    /// on About downloads and installs it.
     Available {
         version: String,
         notes: String,
