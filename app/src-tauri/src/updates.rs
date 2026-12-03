@@ -65,6 +65,10 @@ const MANAGED: &str = "Updates are managed by your organization.";
 const MISMATCH: &str = "The update file doesn't match the signed release list.";
 /// In the local data folder: why the installer didn't start, kept across the exit (#231).
 const FAILED_NOTICE: &str = "update-failed";
+/// The message kept in [`FAILED_NOTICE`] is cut to this many bytes.
+const FAILED_NOTICE_MESSAGE_MAX: usize = 1024;
+/// A [`FAILED_NOTICE`] longer than this is dropped unread.
+const FAILED_NOTICE_READ_MAX: usize = 4096;
 
 /// Mirrors `UpdateStatus` in `app/src/types.ts`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -188,7 +192,14 @@ impl Updates {
         if let Some(dir) = self.failed_notice.parent() {
             let _ = fs::create_dir_all(dir);
         }
-        let _ = fs::write(&self.failed_notice, format!("{version}\n{message}"));
+        let mut end = message.len().min(FAILED_NOTICE_MESSAGE_MAX);
+        while !message.is_char_boundary(end) {
+            end -= 1;
+        }
+        let _ = fs::write(
+            &self.failed_notice,
+            format!("{version}\n{}", &message[..end]),
+        );
     }
 
     /// True the first time this run that `version` is offered.
@@ -259,9 +270,19 @@ fn take_install_notice(local_data_dir: &std::path::Path, version: &str) -> bool 
 
 /// Why the installer didn't start last run, written by [`Updates::remember_failed_install`].
 /// Read once, and only by the version that tried to update.
+/// The file is deleted before it is read, and one that is too long or not UTF-8 is dropped.
 fn take_failed_install(path: &std::path::Path, version: &str) -> Option<String> {
-    let text = fs::read_to_string(path).ok()?;
+    use std::io::Read;
+    let file = fs::File::open(path).ok()?;
     fs::remove_file(path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(FAILED_NOTICE_READ_MAX as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() > FAILED_NOTICE_READ_MAX {
+        return None;
+    }
+    let text = String::from_utf8(bytes).ok()?;
     let (written_by, message) = text.split_once('\n')?;
     (written_by == version).then(|| message.to_string())
 }
@@ -864,6 +885,43 @@ mod tests {
             UpdateStatus::Idle
         );
         assert!(!dir.join(FAILED_NOTICE).exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// #231: a long message is cut when written; an oversized, non-UTF-8 or malformed file
+    /// is deleted and dropped.
+    #[test]
+    fn a_bad_failed_install_file_is_dropped() {
+        let dir = std::env::temp_dir().join(format!("unflub-failed-bad-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FAILED_NOTICE);
+        let updates = Updates::new(dir.clone(), dir.clone(), "0.1.0");
+
+        updates.remember_failed_install("0.1.0", &"\u{e9}".repeat(3000));
+        let message = take_failed_install(&path, "0.1.0").unwrap();
+        assert!(
+            message.len() <= FAILED_NOTICE_MESSAGE_MAX,
+            "{}",
+            message.len()
+        );
+        assert!(message.len() > FAILED_NOTICE_MESSAGE_MAX - 4);
+        assert!(message.chars().all(|c| c == '\u{e9}'));
+
+        let mut oversized = b"0.1.0\n".to_vec();
+        oversized.resize(FAILED_NOTICE_READ_MAX + 1, b'x');
+        for (name, bytes) in [
+            ("oversized", oversized),
+            (
+                "non-UTF-8",
+                b"0.1.0\nThe installer \xff\xfe failed".to_vec(),
+            ),
+            ("no newline", b"0.1.0".to_vec()),
+        ] {
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(take_failed_install(&path, "0.1.0"), None, "{name}");
+            assert!(!path.exists(), "{name} is deleted");
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 
