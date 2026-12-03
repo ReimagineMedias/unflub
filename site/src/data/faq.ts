@@ -14,7 +14,7 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Does unflub send anything over the internet?",
-    a: "Never what you type, and never the words you misspell. When it starts and once a day after that, it checks for updates, sending only the app version. It also sends anonymous usage counts once a day. They are on by default, and you can turn them off any time in Settings > Privacy. Crash reports are only sent if you say yes after a crash.",
+    a: "Never what you type, and never the words you misspell. A couple of minutes after it starts (unless it checked in the last hour) and once a day after that, it checks for updates, sending only the app version. It also sends anonymous usage counts once a day. They are on by default, and you can turn them off any time in Settings > Privacy. Crash reports are only sent if you say yes after a crash.",
   },
   {
     q: "Will it mess with my code or my terminal?",

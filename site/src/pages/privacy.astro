@@ -141,15 +141,17 @@ import { SITE } from "../data/site";
 
   <h2>The update check</h2>
   <p>
-    Every time unflub starts, and once a day after that, it downloads a signed list of releases from our server. Everyone gets
+    A couple of minutes after unflub starts (unless it checked in the last hour), and once a day after that, it downloads a
+    signed list of releases from our server. Everyone gets
     the same file, and unflub decides on your computer whether an update applies. The request carries only the unflub version,
     such as {SITE.version}.
   </p>
   <p>
     Automatic updates, in Settings &gt; Privacy, decides only what happens next. On, unflub downloads the update, checks its
     signature and installs it when you restart or quit unflub, never while you type. Off, unflub still checks and shows the
-    update on the About page, and it installs only when you choose. No switch in the app stops the check itself; an
-    organization can turn it off with machine policy.
+    update on the About page, and it installs only when you choose. Copies installed with winget, Scoop, Chocolatey or the
+    Microsoft Store don't download updates themselves: they show the update and leave it to that tool. No switch in the app
+    stops the check itself; an organization can turn it off with machine policy.
   </p>
 
   <h2>Your Stats page stays home</h2>
