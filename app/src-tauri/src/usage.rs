@@ -7,10 +7,13 @@
 //! the focused app into a category before anything reaches this process), no paths, no dates.
 //! While the switch is off nothing is counted, and turning it off deletes what was counted.
 //!
-//! One report covers one period: when a day of counting is over, its payload is frozen and a new
-//! period starts at once. A frozen report that can't be sent yet waits (with a back-off) while
-//! the next day is counted; at most one waits, and a newer one replaces it. While the remote
-//! config pauses stats (or in dev builds), each finished day is dropped unsent.
+//! One report covers one period: a period ends at the first UTC midnight after it began, plus a
+//! jitter of up to two hours so installs don't all send at once. Its payload is then frozen and a
+//! new period starts at once, so an install that is always on sends one report every UTC day
+//! (the contract's "one report per UTC day") and never skips one. A frozen report that can't be
+//! sent yet waits (with a back-off) while the next day is counted; at most one waits, and a newer
+//! one replaces it. While the remote config pauses stats (or in dev builds), each finished day is
+//! dropped unsent.
 //!
 //! The engine thread records into [`Usage`]; the counts are kept in `usage.json` in the app data
 //! folder so they survive restarts, and sent by the `unflub-stats` thread.
@@ -36,6 +39,9 @@ pub const SCHEMA: u32 = 3;
 /// The server refuses bigger bodies.
 pub const MAX_BODY: usize = 2048;
 const DAY_SECS: u64 = 24 * 60 * 60;
+/// The most a period's close is put off after UTC midnight, so installs don't all send at once.
+/// Well under a day less the stats thread's ten-minute tick, so a period still closes every day.
+const MAX_JITTER_SECS: u64 = 2 * 60 * 60;
 /// The API refuses counts above this for one day; numbers are capped here first.
 const MAX_COUNT: u64 = 1_000_000;
 /// Minutes in a day: the cap for `active_minutes` and `paused_minutes`.
@@ -431,6 +437,9 @@ struct Tally {
     last_payload: Option<serde_json::Value>,
     /// A finished period's report that hasn't been accepted yet.
     pending: Option<serde_json::Value>,
+    /// This install's delay after UTC midnight ([`Usage::jitter`]), drawn once and kept, so a
+    /// restart doesn't move its report time.
+    jitter: Option<u64>,
 }
 
 impl Tally {
@@ -450,6 +459,7 @@ impl Tally {
             last_payload: self.last_payload.clone(),
             pending: self.pending.clone(),
             paused_since: self.paused_since.map(|_| now),
+            jitter: self.jitter,
             ..Self::default()
         }
     }
@@ -708,10 +718,26 @@ impl Usage {
         }
     }
 
-    /// A day of counting has passed (with `jitter` added so installs don't all send at once).
+    /// This install's jitter in seconds, under [`MAX_JITTER_SECS`]: drawn the first time and kept
+    /// in `usage.json` (a value out of range, from a hand-edited file, is drawn again).
+    fn jitter(&self) -> u64 {
+        let mut tally = self.tally.lock().unwrap();
+        match tally.jitter {
+            Some(jitter) if jitter < MAX_JITTER_SECS => jitter,
+            _ => {
+                let jitter = crate::net::jitter(Duration::from_secs(MAX_JITTER_SECS)).as_secs();
+                tally.jitter = Some(jitter);
+                if self.is_on() {
+                    self.dirty.store(true, Ordering::Relaxed);
+                }
+                jitter
+            }
+        }
+    }
+
+    /// The period is over: see [`period_over`].
     fn due(&self, now: u64, jitter: u64) -> bool {
-        let since = self.tally.lock().unwrap().since;
-        now < since || now - since >= DAY_SECS + jitter
+        period_over(self.tally.lock().unwrap().since, now, jitter)
     }
 
     /// End the period: freeze its report (replacing one still waiting) and start the next.
@@ -777,6 +803,14 @@ impl Usage {
         self.dirty.store(true, Ordering::Relaxed);
         self.flush();
     }
+}
+
+/// A period that began at `since` ends `jitter` seconds (under a day) after the next UTC midnight.
+/// Unix time counts UTC days of exactly `DAY_SECS`, so local daylight saving changes nothing. A
+/// period never ends on the UTC day it began, so a jitter drawn anew at each start can't close
+/// two in one day. A clock set back ends it too.
+fn period_over(since: u64, now: u64, jitter: u64) -> bool {
+    now < since || now >= (since / DAY_SECS + 1) * DAY_SECS + jitter
 }
 
 fn cap(n: u64) -> u64 {
@@ -973,7 +1007,6 @@ pub fn spawn(app: tauri::AppHandle) {
     let spawned = std::thread::Builder::new()
         .name("unflub-stats".into())
         .spawn(move || {
-            let jitter = crate::net::jitter(Duration::from_secs(2 * 60 * 60)).as_secs();
             let mut backoff = Backoff::default();
             loop {
                 std::thread::sleep(TICK);
@@ -988,7 +1021,7 @@ pub fn spawn(app: tauri::AppHandle) {
                     }
                 }
                 usage.flush();
-                if usage.due(now_secs(), jitter) {
+                if usage.due(now_secs(), usage.jitter()) {
                     if allowed {
                         let settings = crate::current_settings(&app);
                         let version = app.package_info().version.to_string();
@@ -1811,17 +1844,93 @@ mod tests {
         usage.set_on(false);
     }
 
+    /// Unix seconds for an RFC 3339 time.
+    fn at(text: &str) -> u64 {
+        let t = time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339)
+            .unwrap();
+        t.unix_timestamp() as u64
+    }
+
     #[test]
-    fn sends_once_a_day() {
+    fn a_period_ends_after_the_next_utc_midnight_plus_jitter() {
         let usage = Usage::new(std::env::temp_dir().join("unflub-usage-due"), false);
-        let since = 1_800_000_000;
+        let since = at("2026-12-01T10:00:00Z");
         usage.tally.lock().unwrap().since = since;
-        assert!(!usage.due(since + 60, 0));
-        assert!(usage.due(since + DAY_SECS, 0));
-        assert!(!usage.due(since + DAY_SECS, 3600));
+        let hour = 3600;
+        assert!(!usage.due(at("2026-12-01T23:59:59Z"), 0));
+        assert!(usage.due(at("2026-12-02T00:00:00Z"), 0), "UTC midnight");
+        assert!(!usage.due(at("2026-12-02T00:30:00Z"), hour));
+        assert!(usage.due(at("2026-12-02T01:00:00Z"), hour), "plus jitter");
+        // Started just after a jittered close: the next one is tomorrow, not later today.
+        assert!(!period_over(
+            at("2026-12-02T01:10:00Z"),
+            at("2026-12-02T01:50:00Z"),
+            2 * hour
+        ));
+        // Toronto springs forward at 02:00 local on 2026-03-08: the boundary is still UTC midnight,
+        // 19:00 local the evening before and 20:00 local that evening.
+        let before_dst = at("2026-03-07T12:00:00-05:00");
+        assert!(!period_over(before_dst, at("2026-03-07T18:59:59-05:00"), 0));
+        assert!(period_over(before_dst, at("2026-03-07T19:00:00-05:00"), 0));
+        let after_dst = at("2026-03-08T12:00:00-04:00");
+        assert!(!period_over(after_dst, at("2026-03-08T19:59:59-04:00"), 0));
+        assert!(period_over(after_dst, at("2026-03-08T20:00:00-04:00"), 0));
+        // Off for days: the first tick after the start closes it.
+        assert!(period_over(since, at("2026-12-05T00:10:00Z"), 2 * hour));
         assert!(
             usage.due(since - 10, 0),
             "a clock set back doesn't stop sending"
         );
+    }
+
+    /// #230: the jitter is drawn once per install and kept in `usage.json`, so restarts don't
+    /// move the report time, and it stays well under a day.
+    #[test]
+    fn the_jitter_is_kept_across_restarts_and_periods() {
+        const { assert!(MAX_JITTER_SECS <= DAY_SECS / 4) };
+        let dir = std::env::temp_dir().join(format!("unflub-usage-jitter-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let usage = Usage::new(dir.clone(), true);
+        let jitter = usage.jitter();
+        assert!(jitter < MAX_JITTER_SECS);
+        assert_eq!(usage.jitter(), jitter);
+        usage.flush();
+        let restarted = Usage::new(dir.clone(), true);
+        assert_eq!(restarted.jitter(), jitter, "kept across a restart");
+        let next = restarted.tally.lock().unwrap().next_period(now_secs());
+        assert_eq!(next.jitter, Some(jitter), "kept across periods");
+
+        // A hand-edited value out of range is drawn again.
+        restarted.tally.lock().unwrap().jitter = Some(DAY_SECS);
+        assert!(restarted.jitter() < MAX_JITTER_SECS);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// #230: the old rolling 24 h plus jitter (and the ten-minute tick) slipped past a UTC day
+    /// now and then. Always on, every UTC day gets exactly one close, across both 2026 daylight
+    /// saving changes (US 03-08 and 11-01, EU 03-29 and 10-25), with a new jitter at each start.
+    #[test]
+    fn always_on_installs_close_exactly_one_period_every_utc_day() {
+        const TICK: u64 = 10 * 60;
+        let start = at("2026-01-01T07:13:00Z");
+        let end = at("2027-01-01T00:00:00Z");
+        let jitters = [0, 7_199, 1_800, 5_400, 60, 7_000];
+        let mut since = start;
+        let mut closes = BTreeMap::new();
+        let mut now = start;
+        while now < end {
+            // A restart every five days draws a new jitter.
+            let jitter = jitters[((now - start) / (5 * DAY_SECS)) as usize % jitters.len()];
+            if period_over(since, now, jitter) {
+                *closes.entry(now / DAY_SECS).or_insert(0) += 1;
+                since = now;
+            }
+            now += TICK;
+        }
+        let first = start / DAY_SECS + 1;
+        let days: Vec<u64> = (first..end / DAY_SECS).collect();
+        assert_eq!(closes.keys().copied().collect::<Vec<_>>(), days);
+        assert!(closes.values().all(|&n| n == 1), "{closes:?}");
     }
 }

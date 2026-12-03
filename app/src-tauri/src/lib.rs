@@ -243,6 +243,12 @@ fn set_pause_shortcut(app: AppHandle, binding: String) -> Result<(), &'static st
         Ok(())
     })
     .map_err(|_| "save")?;
+    // The note about a turned-off Ctrl+Alt shortcut has done its job.
+    let state = app.state::<AppState>();
+    if state.store.dropped_shortcut().is_some() {
+        state.store.forget_dropped_shortcut();
+        controls::emit(&app);
+    }
     #[cfg(windows)]
     if retry {
         queue_ui_refresh(&app, controls::sync_shortcut);
@@ -839,11 +845,15 @@ fn observe(app: &AppHandle, event: Observed) {
                 refresh_tray(app);
             }
         }
-        Observed::EngineCrashed => {
+        Observed::EngineCrashed { crashed } => {
             set_interference(app, false);
-            usage.crash();
             // A panic left a marker for the opt-in crash report; other exits leave none.
             crash::take_engine_report(app);
+            // `engine::counts_as_crash`: not a restart after a missed heartbeat, a pipe failure
+            // or a failed handshake. The contract has no field for those restarts.
+            if crashed {
+                usage.crash();
+            }
         }
     }
 }

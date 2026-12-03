@@ -322,6 +322,8 @@ button.link { border: 0; padding: 0; background: none; color: var(--link, var(--
 .report-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .report-head h2 { margin: 0; font-size: 18px; }
 .report-preview p { color: var(--muted); font-weight: 400; }
+/* Manrope draws "->" as an arrow; the import hint must show the characters to type. */
+.report-dialog p { font-variant-ligatures: none; font-feature-settings: "calt" 0; }
 .report-preview pre { max-height: 50vh; overflow: auto; margin: 0; padding: 12px; border-radius: 9px; background: var(--raised);
   font: 12px/1.55 var(--mono); user-select: text; }
 

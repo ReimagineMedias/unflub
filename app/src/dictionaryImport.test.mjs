@@ -41,3 +41,15 @@ test("applies character and list limits and rejects bad JSON shapes", () => {
   assert.deepEqual(result.rejected.map(({ reason }) => reason), ["invalid", "full", "invalid", "full", "invalid"]);
   assert.deepEqual(readImport('{"words":"no"}', "json"), { error: "syntax" });
 });
+
+test("a shortcut can be separated with -> as well as a Tab, and export stays tab-separated", () => {
+  const result = plan('brb -> be right back\nidk\tI don\'t know\narrow -> a -> b\nqt -> "two\\nlines"\nno->space\nMerci');
+  assert.deepEqual(result.additions, {
+    // Only " -> " with its spaces separates; "no->space" is still one word.
+    words: ["no->space", "Merci"],
+    shortcuts: [["brb", "be right back"], ["idk", "I don't know"], ["arrow", "a -> b"], ["qt", "two\nlines"]],
+  });
+  assert.deepEqual(result.rejected, []);
+  const text = exportDictionary({ ...defaultSettings, personalWords: [], userRules: [["brb", "be right back"]] }, "text");
+  assert.equal(text, "brb\tbe right back\n");
+});

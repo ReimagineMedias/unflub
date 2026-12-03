@@ -56,6 +56,8 @@ export interface Settings {
 export interface PauseControls {
   paused: boolean;
   shortcutUnavailable: boolean;
+  /** A Ctrl+Alt shortcut from the settings file, turned off at startup (#212). */
+  droppedShortcut?: string | null;
 }
 
 /** Mirrors `UpdateStatus` in src-tauri/src/updates.rs. */
