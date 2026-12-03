@@ -146,7 +146,14 @@ test("the night nav copy never hides the real nav's focus ring", () => {
   const night = doc.querySelector(".pill-nav.night");
   assert.ok(night?.hasAttribute("inert") && night.getAttribute("aria-hidden") === "true", "night nav is inert and hidden");
   const css = doc.querySelectorAll("style").map((s) => s.textContent).join("\n");
-  assert.match(css, /:focus-within \.night[^{]*\{visibility:hidden\}/, "night nav steps aside on focus");
+  assert.match(css, /:has\(:focus-visible\) \.night[^{]*\{visibility:hidden\}/, "night nav steps aside on keyboard focus");
+  // A pointer never flips the whole pill to espresso on black: the night copy shows the hovered item instead.
+  assert.doesNotMatch(css, /:has\(\.day[^)]*:hover\) \.night[^{]*\{visibility:hidden\}/, "night nav stays on hover");
+  assert.match(css, /:has\(\.day li:[^{]*a:hover\) \.night/, "night copy mirrors hover");
+  assert.match(css, /\.menu[^{]*ul[^{]*\{[^}]*box-shadow:0 0 0 1px/, "the Sections menu keeps an edge at night");
+  const header = readFileSync(new URL("../src/components/Header.astro", import.meta.url), "utf8");
+  assert.match(header, /e\.key !== "Escape"/, "Escape closes the Sections menu");
+  assert.match(header, /"pointerdown"[\s\S]*!menu\.contains/, "a tap outside closes the Sections menu");
 });
 
 test("addresses redirect to one clean URL, with the headers on the redirect too (local approximation)", async () => {
