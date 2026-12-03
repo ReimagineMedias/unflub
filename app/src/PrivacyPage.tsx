@@ -3,6 +3,7 @@ import { CrashReportPreview, ReportPreview } from "./ReportPreview";
 import { ExternalLink, Row, Segmented, Switch } from "./components";
 import { t, type StringKey } from "./i18n";
 import { LINKS } from "./links";
+import { sendsUsageStats } from "./privacy";
 import type { AppInfo, Settings } from "./types";
 
 /** What a usage report holds, one plain line per group (the groups of the report's contract). */
@@ -30,7 +31,7 @@ export function PrivacyPage({ settings: s, info, update }: {
 
       <div className="section-title">{t("privacy.sharing")}</div>
       <div className="disclosure">
-        <p>{t(s.shareUsageStats && !m?.disableUsageStats ? "privacy.usage.lead" : "privacy.usage.leadOff")}</p>
+        <p>{t(sendsUsageStats(s.shareUsageStats, info) ? "privacy.usage.lead" : "privacy.usage.leadOff")}</p>
         <p className="muted">{t("privacy.usage.never")} {t("privacy.usage.why")}</p>
       </div>
       <div className="card">
