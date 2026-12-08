@@ -26,9 +26,9 @@
     "@tauri-apps/cli": "^2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.1.6",
-    "@vitejs/plugin-react": "^6.0.2",
+    "@vitejs/plugin-react": "^6.3.1",
     "typescript": "~6.0.3",
-    "vite": "^8.4.0",
-    "wrangler": "4.169.0"
+    "vite": "^8.4.1",
+    "wrangler": "4.171.0"
   }
 }
